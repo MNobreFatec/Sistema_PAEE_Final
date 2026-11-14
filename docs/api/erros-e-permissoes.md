@@ -36,45 +36,51 @@ Nunca retornar stack trace, SQL, caminho local, credencial, token, hash de senha
 
 | Status | Uso |
 |---|---|
-| `400` | Corpo, parâmetro ou filtro inválido. |
-| `401` | Credencial ausente, inválida ou expirada; login inválido usa mensagem genérica. |
-| `403` | Usuário autenticado sem permissão para a operação. |
-| `404` | Recurso inexistente ou ocultado por política de escopo. A escolha entre ocultação e `403` precisa ser uniforme. |
+| `400` | Corpo, parâmetro, filtro ou arquivo inválido. |
+| `401` | Credencial ausente, inválida, expirada ou conta inativa; login inválido usa mensagem genérica. |
+| `403` | Perfil autenticado sem acesso à operação. |
+| `404` | Recurso inexistente ou registro de outro usuário ocultado pelo escopo. |
 | `409` | Conflito com estado atual, transição inválida, duplicidade ou concorrência. |
-| `413` | Payload/arquivo acima do limite, se esse status for aprovado em conjunto com a convenção geral. |
+| `413` | Arquivo acima de 10 MiB. |
 | `500` | Falha inesperada, sem detalhes internos na resposta. |
+| `503` | Supabase/banco ou serviço de autenticação temporariamente indisponível. |
 
 ## Matriz de autorização
 
-`Próprio` indica apenas recursos vinculados ao usuário autenticado. `Condicional` significa que o escopo precisa ser aprovado no contrato antes da implementação.
+`Próprio` indica apenas recursos vinculados ao usuário autenticado. A matriz reproduz os fluxos funcionais existentes. A API v1 os centralizará sob `/api/v1`, mantendo as regras de perfil e propriedade.
 
 | Operação | Anônimo | Aluno | Assistente | Coordenador | Professor |
 |---|---|---|---|---|---|
 | `POST /api/v1/auth/login` | permitido | permitido | permitido | permitido | permitido |
 | Consultar `/api/v1/usuarios/me` e `/api/v1/perfil/me` | `401` | próprio | próprio | próprio | próprio |
-| Administrar usuários, se endpoints forem aprovados | `401` | não | não | condicional | não |
+| Listar/criar/editar/ativar/desativar usuários | `401` | não | não | sim | não |
+| Listar alunos (`GET /api/v1/alunos`) | `401` | não | não | sim | não |
+| Consultar histórico do aluno | `401` | não | não | sim | não |
+| Consultar auditoria | `401` | não | não | sim | não |
 | Abrir solicitação | `401` | próprio | não | não | não |
-| Listar solicitações | `401` | próprias | **[DECISÃO PENDENTE]** | gestão | **[DECISÃO PENDENTE]** |
-| Consultar solicitação por ID | `401` | própria | **[DECISÃO PENDENTE]** | gestão | **[DECISÃO PENDENTE]** |
+| Listar solicitações | `401` | próprias | não | gestão | não |
+| Consultar solicitação por ID | `401` | própria | não | gestão | não |
 | Alterar status manual | `401` | não | não | transições permitidas | não |
-| Criar designação | `401` | não | não | sim | não |
-| Listar designações | `401` | não | próprias, se aprovado | gestão | não |
-| Consultar formulário | `401` | **[DECISÃO PENDENTE]** | designação/autoria | gestão | **[DECISÃO PENDENTE]** |
-| Editar seção do formulário | `401` | não | designado/autor | não, salvo decisão | não |
-| Assinar/aprovar formulário | `401` | não | assinatura exigida | assinatura/aprovação exigida | não |
-| Upload/download de anexo | `401` | **[DECISÃO PENDENTE]** | conforme formulário | conforme formulário | **[DECISÃO PENDENTE]** |
-| Criar relatório | `401` | não | designação ativa | não, salvo decisão | não |
-| Listar relatórios | `401` | **[DECISÃO PENDENTE]** | escopo aprovado | gestão, se aprovado | **[DECISÃO PENDENTE]** |
-| Consultar estatísticas | `401` | não | não | sim | não |
-| Enviar feedback | `401` | sim | sim | **[DECISÃO PENDENTE]** | sim |
+| Criar/listar designações | `401` | não | não | sim | não |
+| Listar alunos atualmente designados | `401` | não | próprios designados | não | não |
+| Listar/consultar formulário | `401` | não | designação ativa e autoria | gestão | não |
+| Editar seção do formulário | `401` | não | designação ativa e autoria | não | não |
+| Assinar formulário | `401` | não | assistente autor, após coordenação | primeiro | não |
+| Aprovar formulário | `401` | não | não | sim, após as duas assinaturas | não |
+| Upload/download de anexo | `401` | não | designação ativa e autoria | gestão | não |
+| Criar relatório | `401` | não | designação ativa | não | não |
+| Listar relatórios | `401` | não | próprios | não | não |
+| Consultar estatísticas gerais/individuais | `401` | não | não | sim | não |
+| Enviar feedback | `401` | sim | sim | não | sim |
 | Consultar feedback | `401` | não | não | sim | não |
 
-O backend aplica essas regras mesmo que a interface esconda botões. A autorização também confere propriedade, aluno relacionado, designação vigente e estado do recurso, não somente o perfil.
+O backend aplica essas regras mesmo que a interface esconda botões. A autorização também confere propriedade, aluno relacionado, designação vigente e estado do recurso, não somente o perfil. A coordenação não cria relatórios nem envia feedback; o assistente não consulta a fila de solicitações nem relatórios de outros assistentes.
 
 ## Cenários de permissão transversais
 
 - Sem token em endpoint protegido: `401`.
 - Token válido, papel não autorizado: `403`.
-- ID de recurso de outro usuário: `404` ou `403` segundo a decisão uniforme do projeto.
+- ID de solicitação/formulário/relatório fora do escopo de propriedade/designação: `404`, para não revelar sua existência.
+- Papel sem acesso à operação, independentemente do recurso: `403`.
 - Alteração concorrente/transição não permitida: `409`, sem persistência parcial.
 - Dados de erro não incluem informações internas ou dados de outros alunos.

@@ -1,17 +1,24 @@
 # Formulários, assinaturas e anexos
 
-Define o acesso ao formulário associado à solicitação, a edição de suas seções, o fluxo de assinaturas e o upload/download privado de PDF. Complementa os contratos de [solicitações e designações](solicitacoes-e-designacoes.md), [autenticação](autenticacao-e-usuarios.md) e [erros/permissões](erros-e-permissoes.md).
+Define o acesso ao formulário associado à solicitação, a edição de suas seções, o fluxo de assinaturas e o upload/download privado de PDF. Consolida sob `/api/v1` o fluxo funcional legado e complementa os contratos de [solicitações e designações](solicitacoes-e-designacoes.md), [autenticação](autenticacao-e-usuarios.md) e [erros/permissões](erros-e-permissoes.md).
 
 ## Identificador e estados
 
-O `:id` da rota é um identificador público opaco, nunca uma dependência do tipo de chave do banco. Estados previstos pelo schema de referência: `RASCUNHO`, `EM_PREENCHIMENTO`, `AGUARDANDO_ASSINATURAS`, `APROVADO`.
+O `:id` da rota é um identificador público opaco, nunca uma chave interna do banco. A máquina de estados é `RASCUNHO` → `EM_PREENCHIMENTO` → `AGUARDANDO_ASSINATURAS` → `APROVADO`; contrato e schema do banco usam exatamente esses valores. A primeira seção salva move o formulário para `EM_PREENCHIMENTO`. A assinatura da coordenação move formulário e solicitação para `AGUARDANDO_ASSINATURAS`. A assinatura do assistente autor mantém esse estado até a aprovação final, que move o formulário para `APROVADO` e a solicitação para `APROVADA`.
 
-O fluxo legado contém estados adicionais. A máquina final e seus estados intermediários: **[DECISÃO PENDENTE]**. Contrato, modelo e constraint SQL devem usar a mesma máquina. Não persistir estado fora da lista aprovada.
+Não há edição nem substituição de anexo depois da primeira assinatura. Reabertura após assinatura não faz parte deste contrato, pois o fluxo existente não preserva versão nem invalida assinaturas anteriores.
+
+## `GET /api/v1/formularios`
+
+**Acesso:** coordenação consulta todos; assistente consulta apenas formulários de alunos com designação ativa própria e, se já houver autor, somente os formulários de sua autoria.
+
+**Resposta `200`:** lista de formulários autorizados, ordenada do mais recente para o mais antigo. Sem paginação nesta versão; sem registros retorna lista vazia.
+
+**Erros:** `401`; `403`.
 
 ## `GET /api/v1/formularios/:id`
 
-**Acesso:** coordenação e assistente com vínculo/designação autorizados; leitura por aluno/professor: **[DECISÃO PENDENTE]**.
-**Objetivo:** consultar o formulário e as seções acessíveis.
+**Acesso:** coordenação e assistente com designação ativa; o assistente deve ser o autor quando já houver autor definido. Aluno e professor não consultam formulários.
 
 **Resposta `200`:**
 
@@ -34,16 +41,21 @@ O fluxo legado contém estados adicionais. A máquina final e seus estados inter
 }
 ```
 
-Campos e seções dependem do modelo aprovado. Resposta nunca inclui caminho interno do Storage, credenciais ou URL pública permanente.
+IDs relacionados são opacos. O DTO não inclui caminho de Storage, credenciais ou URL pública.
 
-**Erros:** `401`; `403`/`404` conforme política de ocultação; `404` formulário inexistente.
+**Erros:** `401`; `403` perfil sem acesso à operação; `404` formulário inexistente ou fora do escopo de designação/autoria.
 
-## `PATCH /api/v1/formularios/:id/secoes/:secao`
+## `GET /api/v1/formularios/:id/secoes`
 
-**Acesso:** assistente com designação ativa e autorização de edição; se houver autor definido, somente ele edita.
-**Objetivo:** salvar o conteúdo permitido da seção.
+**Acesso:** igual à consulta do formulário.
+**Resposta `200`:** lista de `{ "nome": "...", "conteudo": {} }` para as seções salvas.
 
-**Payload ilustrativo:**
+## `PUT /api/v1/formularios/:id/secoes/:secao`
+
+**Acesso:** assistente com designação ativa e formulário sem assinatura; depois de definido, somente o assistente autor edita.
+**Objetivo:** criar ou substituir o conteúdo de uma seção.
+
+**Payload:**
 
 ```json
 {
@@ -53,18 +65,16 @@ Campos e seções dependem do modelo aprovado. Resposta nunca inclui caminho int
 }
 ```
 
-Campos por seção, limites e schemas: **[DECISÃO PENDENTE]**. Identidade do editor, estado, autor e timestamps são derivados pelo servidor.
+O nome da seção é aparado e deve conter de 1 a 120 caracteres. `conteudo` aceita qualquer valor JSON exceto `null` e string vazia/apenas espaços. Não há catálogo de seções obrigatórias no sistema atual; a coordenação só pode iniciar a assinatura depois que ao menos uma seção válida tiver sido salva, o que também define o assistente autor. Identidade do editor, estado e timestamps são derivados pelo servidor.
 
-**Resposta `200`:** seção salva com `nome`, conteúdo normalizado e `atualizado_em`.
+**Resposta `200`:** seção salva com nome, conteúdo normalizado e data de atualização.
 
-**Erros:** `400` seção/conteúdo inválido; `401`; `403`; `404`; `409` formulário bloqueado, já assinado/aprovado ou alterado concorrentemente.
+**Erros:** `400` seção/conteúdo inválido; `401`; `403`; `404`; `409` formulário assinado/aprovado ou alteração concorrente.
 
 ## `POST /api/v1/formularios/:id/assinaturas`
 
-**Acesso:** ator cujo papel deve assinar segundo a etapa atual.
-**Objetivo:** registrar a confirmação de assinatura do usuário autenticado.
-
-**Payload:** `{}` ou corpo vazio; usuário, papel e horário são derivados da sessão/servidor, nunca do cliente.
+**Acesso:** coordenação assina primeiro; depois, somente o assistente autor com designação ativa.
+**Objetivo:** registrar a confirmação do usuário autenticado. O corpo é vazio; usuário, papel e horário são derivados da sessão/servidor.
 
 **Resposta `201`:**
 
@@ -76,44 +86,28 @@ Campos por seção, limites e schemas: **[DECISÃO PENDENTE]**. Identidade do ed
 }
 ```
 
-Ordem observada no backend legado: coordenação antes do assistente autor; há documentação conflitante, portanto **[DECISÃO PENDENTE: confirmar ordem]**. O formulário deve estar completo antes da primeira assinatura. Depois de uma assinatura não se edita seção nem se substitui anexo, salvo fluxo de reabertura aprovado.
+A coordenação só assina após o assistente designado ter salvo pelo menos uma seção. Na primeira assinatura, a API registra a assinatura e move formulário e solicitação para `AGUARDANDO_ASSINATURAS` na mesma transação. O assistente autor assina depois; o estado permanece aguardando aprovação. Cada usuário pode assinar uma vez por formulário. Essas assinaturas comprovam ação de uma sessão autenticada; não são assinatura digital criptográfica nem atestado de validade jurídica.
 
-Esses registros indicam ação de uma sessão autenticada; não são, por si sós, assinatura digital criptográfica nem atestado de validade jurídica.
-
-**Efeito:** a assinatura inicial da coordenação e a transição da solicitação de `EM_PREENCHIMENTO` para `AGUARDANDO_ASSINATURAS` ocorrem atomicamente. A rota genérica de status da solicitação não executa essa transição.
-
-**Erros:** `401`; `403`; `404`; `409` ordem incorreta, duplicidade, estado incompatível ou pré-condições incompletas.
+**Erros:** `401`; `403` ator/perfil/designação inválidos; `404`; `409` ordem incorreta, duplicidade, estado incompatível ou pré-condições incompletas.
 
 ## `POST /api/v1/formularios/:id/aprovacao`
 
-**Acesso:** coordenação autorizada.
-**Objetivo:** finalizar formulário e solicitação após validar as assinaturas exigidas.
+**Acesso:** coordenação.
+**Objetivo:** finalizar formulário e solicitação após as assinaturas válidas da coordenação e do assistente autor, nessa ordem.
 
-**Payload:** vazio, salvo confirmação adicional aprovada.
+**Payload:** vazio.
 
-**Resposta `200`:**
+**Resposta `200`:** DTO do formulário com status `APROVADO`; formulário e solicitação são atualizados na mesma transação. Repetir a aprovação de formulário já aprovado retorna o mesmo recurso, sem criar nova assinatura nem novos efeitos.
 
-```json
-{
-  "formulario_id": "frm_123",
-  "status": "APROVADO",
-  "solicitacao_id": "sol_456",
-  "solicitacao_status": "APROVADA",
-  "aprovado_em": "2026-02-12T10:00:00-03:00"
-}
-```
-
-Aprovação, assinatura da coordenação e assinatura do assistente autor precisam obedecer à ordem aprovada. A alteração dos dois recursos ocorre numa transação. A idempotência de repetição: **[DECISÃO PENDENTE]**.
-
-**Erros:** `401`; `403`; `404`; `409` assinatura ausente, ator incorreto ou transição inválida.
+**Erros:** `401`; `403`; `404`; `409` assinatura ausente, assinante incorreto ou transição inválida.
 
 ## `POST /api/v1/formularios/:id/anexos`
 
-**Acesso:** perfil autorizado pelo fluxo de formulário.
-**Objetivo:** enviar PDF privado associado ao formulário.
+**Acesso:** coordenação ou assistente com designação ativa; o assistente deve ser o autor se já houver um.
+**Objetivo:** enviar ou substituir o único PDF associado ao formulário, antes de qualquer assinatura.
 
-**Formato:** `multipart/form-data`, campo de arquivo **[DECISÃO PENDENTE: nome da parte]**.
-**Tipo/limite propostos:** PDF, máximo 10 MiB, a confirmar antes da implementação.
+**Formato:** `multipart/form-data`, parte de arquivo chamada `arquivo`.
+**Limite:** 10 MiB (10 × 1024 × 1024 bytes), tamanho mínimo de 1 byte.
 
 **Resposta `201`:**
 
@@ -127,27 +121,26 @@ Aprovação, assinatura da coordenação e assinatura do assistente autor precis
 }
 ```
 
-Validar assinatura real do conteúdo, não só extensão/MIME declarado. Storage é privado; nome original não deve formar caminho. Política de múltiplos anexos/substituição e retenção: **[DECISÃO PENDENTE]**.
+Validar MIME e assinatura `%PDF-` dos bytes; a extensão ou o MIME declarado pelo cliente não bastam. O bucket Supabase é privado. Persistir somente chave opaca e metadados; não usar o nome original como caminho. Na substituição, remover o objeto anterior somente depois de persistir o novo; em falha de persistência, remover o objeto recém-enviado. Depois da primeira assinatura, a substituição retorna `409`.
 
-**Erros:** `400` tipo/arquivo inválido; `401`; `403`; `404`; `409` substituição bloqueada após assinatura; `413` arquivo acima do limite (confirmar status conforme convenção da API).
+**Erros:** `400` arquivo inválido; `401`; `403`; `404`; `409` formulário assinado/aprovado; `413` arquivo acima de 10 MiB.
 
 ## `GET /api/v1/formularios/:id/anexos/:anexoId`
 
-**Acesso:** usuário autorizado a ler o formulário.
-**Objetivo:** baixar o arquivo sem expor o caminho do Storage.
+**Acesso:** usuário autorizado a consultar o formulário.
+**Objetivo:** baixar o PDF sem expor o caminho do Storage.
 
-**Sucesso:** conteúdo PDF como resposta binária privada ou URL assinada curta, conforme decisão: **[DECISÃO PENDENTE]**. Não persistir/logar URL assinada nem tornar bucket público.
+**Sucesso:** conteúdo binário `application/pdf`, transmitido pelo backend com `Cache-Control: private, no-store` e `X-Content-Type-Options: nosniff`. Não emitir URL assinada nem tornar o bucket público.
 
-**Erros:** `401`; `403`/`404`; `404` anexo inexistente.
+**Erros:** `401`; `403`; `404` formulário/anexo inexistente ou fora do escopo.
 
 ## Cenários mínimos
 
-- Acesso/edição respeita designação, autoria e perfil.
-- Campos de seção inválidos ou extras não são persistidos.
-- Seção obrigatória incompleta não permite iniciar assinatura.
-- Ordem, duplicidade e perfil de cada assinatura são validados no servidor.
-- Assinatura/aprovação atualizam formulário e solicitação sem estado parcial.
-- Edição e substituição após assinatura resultam em conflito.
-- Upload rejeita tamanho/formato inválido no servidor.
-- Falha ao persistir metadata tenta compensar objeto novo sem apagar arquivo ainda referenciado.
-- Download revalida autorização e não revela path nem acesso público permanente.
+- Consulta/listagem respeita coordenação, designação ativa e autoria.
+- Seção inválida ou enviada por perfil não autorizado não é persistida.
+- A primeira seção válida define o autor; uma seção salva é suficiente para iniciar assinatura.
+- Coordenação assina primeiro; somente o assistente autor designado pode assinar depois.
+- Assinatura/aprovação atualizam formulário e solicitação sem estado parcial; repetir aprovação é idempotente.
+- Edição e substituição após a primeira assinatura resultam em `409`.
+- Upload valida conteúdo PDF real, limite de 10 MiB e mantém somente um anexo privado.
+- Download revalida autorização e não revela chave/caminho/URL pública.

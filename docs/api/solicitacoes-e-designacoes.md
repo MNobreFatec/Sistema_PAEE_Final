@@ -1,25 +1,22 @@
 # Solicitações e designações
 
-Define as operações para abertura e consulta de solicitações PAEE, atualização do fluxo de atendimento e designação de assistentes. Complementa as [convenções da API](README.md), as [permissões](erros-e-permissoes.md) e os contratos de [autenticação](autenticacao-e-usuarios.md).
+Define as operações para abertura e consulta de solicitações PAEE, atualização do fluxo de atendimento e designação de assistentes. Consolida sob `/api/v1` o comportamento hoje exposto pelas rotas legadas. Complementa as [convenções da API](README.md), as [permissões](erros-e-permissoes.md) e os contratos de [autenticação](autenticacao-e-usuarios.md).
 
 ## Estados da solicitação
 
-Os estados observados no fluxo atual são:
-
-`ABERTA` → `EM_ANALISE` → `EM_PREENCHIMENTO` → `AGUARDANDO_ASSINATURAS` → `APROVADA` → `CONCLUIDA`; solicitações podem também ser `INDEFERIDA` nas transições autorizadas.
+Os estados públicos são `ABERTA`, `EM_ANALISE`, `EM_PREENCHIMENTO`, `AGUARDANDO_ASSINATURAS`, `APROVADA`, `CONCLUIDA` e `INDEFERIDA`.
 
 | Estado atual | Próximo estado permitido | Quem inicia |
 |---|---|---|
 | `ABERTA` | `EM_ANALISE`, `INDEFERIDA` | Coordenação |
 | `EM_ANALISE` | `EM_PREENCHIMENTO`, `INDEFERIDA` | Coordenação |
-| `EM_PREENCHIMENTO` | `EM_ANALISE` | Coordenação, conforme regra aprovada |
-| `EM_PREENCHIMENTO` | `AGUARDANDO_ASSINATURAS` | Fluxo transacional de formulários/assinaturas, nunca a rota genérica |
-| `AGUARDANDO_ASSINATURAS` | `EM_PREENCHIMENTO` | **[DECISÃO PENDENTE]**: definir operação dedicada e efeito sobre assinaturas já registradas |
-| `AGUARDANDO_ASSINATURAS` | `APROVADA` | Fluxo transacional de aprovação do formulário |
-| `APROVADA` | `CONCLUIDA` | **[DECISÃO PENDENTE]** |
-| `INDEFERIDA`, `CONCLUIDA` | nenhuma | estado terminal, salvo regra futura aprovada |
+| `EM_PREENCHIMENTO` | `EM_ANALISE` | Coordenação, para devolver antes das assinaturas |
+| `EM_PREENCHIMENTO` | `AGUARDANDO_ASSINATURAS` | Primeira assinatura, no fluxo transacional do formulário |
+| `AGUARDANDO_ASSINATURAS` | `APROVADA` | Aprovação do formulário após as duas assinaturas |
+| `APROVADA` | `CONCLUIDA` | Coordenação |
+| `INDEFERIDA`, `CONCLUIDA` | nenhuma | estados terminais |
 
-A tabela reproduz a máquina de estados de referência; ator e permissão de reabertura/conclusão ainda precisam ser validados com o fluxo real. Não aceitar transições fora da lista. As transições para `AGUARDANDO_ASSINATURAS` e `APROVADA` verificam e atualizam formulário e solicitação em uma única transação.
+`PATCH /solicitacoes/:id/status` só inicia as transições administrativas para `EM_ANALISE`, `EM_PREENCHIMENTO`, `INDEFERIDA` e `CONCLUIDA`. As transições para `AGUARDANDO_ASSINATURAS` e `APROVADA` pertencem ao fluxo do formulário e atualizam os dois recursos atomicamente. Não há retorno de `AGUARDANDO_ASSINATURAS` após uma assinatura: o formulário bloqueia edição nesse ponto e o modelo não registra cancelamento/versionamento de assinaturas. Antes da primeira assinatura, a coordenação devolve o trabalho por `EM_PREENCHIMENTO` → `EM_ANALISE` → `EM_PREENCHIMENTO`.
 
 ## `POST /api/v1/solicitacoes`
 
@@ -34,40 +31,57 @@ A tabela reproduz a máquina de estados de referência; ator e permissão de rea
 }
 ```
 
-O aluno, criador, categoria e estado inicial são derivados da sessão e do cadastro; não aceitar esses valores como autoridade no corpo. Limite de `motivo`: **[DECISÃO PENDENTE]**.
+`motivo` é obrigatório, aparado e deve conter pelo menos 5 caracteres. Não há limite funcional adicional além do limite global do corpo HTTP. Aluno, criador, categoria snapshot e estado são derivados da sessão/cadastro; não aceitar esses valores como autoridade no corpo.
 
 **Resposta `201`:**
 
 ```json
 {
   "id": "sol_456",
+  "formulario_id": "frm_789",
   "status": "ABERTA",
   "criado_em": "2026-01-15T10:30:00-03:00"
 }
 ```
 
-O fluxo existente também cria formulário inicial. Confirmar se essa relação continua obrigatória; se sim, criar solicitação e formulário na mesma transação. Inclusão de `formulario_id` na resposta: **[DECISÃO PENDENTE]**.
+Solicitação e formulário inicial em `RASCUNHO` são criados na mesma transação; falha em qualquer inserção não deixa registro parcial. A resposta sempre inclui o ID público opaco do formulário.
 
-**Erros:** `400` motivo inválido; `401` sem autenticação; `403` perfil não autorizado ou aluno sem vínculo necessário; `409` conflito de regra de negócio.
+**Erros:** `400` motivo inválido; `401` sem autenticação; `403` perfil não autorizado; `409` aluno sem matrícula/categoria funcional ou conflito de regra de negócio.
 
 ## `GET /api/v1/solicitacoes`
 
-**Acesso:** aluno autenticado consulta somente as próprias; coordenação consulta o escopo administrativo. Visibilidade de assistente/professor: **[DECISÃO PENDENTE]**.
+**Acesso:** aluno autenticado consulta somente as próprias; coordenação consulta todas. Assistente e professor não têm acesso a esta rota.
 
-**Parâmetros:** filtros e paginação apenas quando definidos. Escopo não pode depender de `aluno_id` fornecido pelo cliente.
+**Parâmetros:** sem filtros ou paginação nesta versão. O escopo não depende de `aluno_id` fornecido pelo cliente.
 
-**Resposta `200`:** lista de objetos com `id`, estado, datas e campos expressamente autorizados. Para ausência de registros, retorna lista vazia.
+**Resposta `200`:** lista de objetos autorizados com ID opaco, estado, datas, motivo e categoria funcional, em ordem decrescente de criação. Para ausência de registros, retorna lista vazia.
 
 **Erros:** `401`; `403` se o perfil não tiver acesso à listagem.
 
+## `GET /api/v1/alunos`
+
+**Acesso:** coordenação.
+**Objetivo:** listar alunos para pesquisa e consulta das estatísticas.
+
+**Resposta `200`:** lista com IDs públicos opacos, matrícula, nome, categoria funcional e estado ativo. A coordenação pode pesquisar por nome/matrícula; não há filtros ou paginação na API.
+
+**Erros:** `401`; `403`.
+
 ## `GET /api/v1/solicitacoes/:id`
 
-**Acesso:** proprietário ou perfil administrativo autorizado.
-**Resposta `200`:** solicitação e dados relacionados permitidos pelo perfil.
+**Acesso:** aluno proprietário ou coordenação.
+**Resposta `200`:** solicitação e dados relacionados permitidos pelo perfil, incluindo o ID público do formulário.
 
-**Erros:** `401`; `404` se inexistente ou ocultada por política de escopo; `403` se o contrato optar por revelar existência sem autorização.
+**Erros:** `401`; `404` se inexistente ou pertencente a outro aluno; `403` se o perfil não tiver acesso à operação.
 
-Escolher uma semântica coerente de `403`/`404` em [erros e permissões](erros-e-permissoes.md).
+## `GET /api/v1/alunos/:alunoId/historico`
+
+**Acesso:** coordenação.
+**Objetivo:** consultar as solicitações de um aluno identificado por ID público opaco.
+
+**Resposta `200`:** lista completa em ordem decrescente de criação; sem solicitações retorna lista vazia. Não aceitar matrícula nem chave interna como ID de rota.
+
+**Erros:** `401`; `403`; `404` aluno inexistente.
 
 ## `PATCH /api/v1/solicitacoes/:id/status`
 
@@ -100,7 +114,7 @@ O corpo contém somente o destino permitido. A API valida a transição consider
 **Acesso:** coordenação autenticada.
 **Objetivo:** designar um assistente a um aluno durante um período.
 
-**Payload proposto:**
+**Payload:**
 
 ```json
 {
@@ -111,38 +125,36 @@ O corpo contém somente o destino permitido. A API valida a transição consider
 }
 ```
 
-`data_fim` pode ser `null`/omitida para período sem término conforme o modelo; semântica final: **[DECISÃO PENDENTE]**. Ator criador é derivado da sessão. As datas são civis `YYYY-MM-DD`.
+`aluno_id` e `assistente_id` são IDs públicos opacos. `data_fim` pode ser `null` ou omitida para designação sem término. As datas inicial e final são inclusivas e usam `YYYY-MM-DD`; a final, quando presente, não pode anteceder a inicial. Não pode haver sobreposição para o mesmo aluno, mesmo que o assistente seja diferente. O ator criador é derivado da sessão.
 
-**Resposta `201`:**
+**Resposta `201`:** designação criada com ID opaco, IDs públicos dos envolvidos e datas.
 
-```json
-{
-  "id": "des_789",
-  "aluno_id": "alu_123",
-  "assistente_id": "usr_456",
-  "data_inicio": "2026-02-01",
-  "data_fim": "2026-06-30"
-}
-```
-
-**Erros:** `400` formato/período inválido; `401`; `403`; `404` aluno ou assistente não encontrado/ativo; `409` período sobreposto, conforme a regra atual que rejeita sobreposição por aluno.
+**Erros:** `400` formato/período inválido; `401`; `403`; `404` aluno ou assistente inexistente/inativo; `409` período sobreposto para o aluno.
 
 ## `GET /api/v1/designacoes`
 
-**Acesso:** coordenação; assistente somente para suas próprias designações se confirmado.
-**Resposta `200`:** lista de designações autorizadas, com datas e identificadores públicos.
+**Acesso:** coordenação.
+**Resposta `200`:** todas as designações, com datas e identificadores públicos, ordenadas da mais recente para a mais antiga. Sem filtros ou paginação nesta versão.
 
-Filtros/paginação: **[DECISÃO PENDENTE]**. Aluno não consulta designações administrativas.
+**Erros:** `401`; `403`.
+
+## `GET /api/v1/alunos-designados`
+
+**Acesso:** assistente.
+**Objetivo:** fornecer os alunos ativos atualmente designados ao assistente autenticado, para criação de formulários e relatórios.
+
+**Resposta `200`:** lista de alunos autorizados com ID público, matrícula para identificação operacional, nome e categoria funcional. A matrícula não concede acesso por si só.
 
 **Erros:** `401`; `403`.
 
 ## Cenários mínimos
 
-- Aluno abre solicitação e a resposta inicial contém `ABERTA`.
-- Payload com aluno, criador ou status forjado não altera identidade nem estado.
-- Aluno lista/consulta somente seus próprios registros.
+- Aluno abre solicitação com motivo válido: `201`, estado `ABERTA` e formulário inicial vinculado.
+- Falha ao criar formulário inicial reverte também a solicitação.
+- Payload com aluno, criador, categoria ou estado forjado não altera identidade nem estado.
+- Aluno lista/consulta somente seus próprios registros; coordenação consulta o conjunto administrativo.
+- Assistente e professor não consultam solicitações.
 - Transição inválida ou feita pelo perfil errado não altera dados.
 - A rota genérica não executa transições ligadas a assinatura/aprovação.
-- Falha ao criar formulário inicial reverte também a solicitação, se a criação conjunta for aprovada.
-- Designação exige aluno/assistente válidos e recusa período invertido/sobreposto.
-- Consultas não expõem dados de outro aluno.
+- Designação exige aluno/assistente ativos e recusa período invertido/sobreposto, incluindo sobreposição concorrente.
+- Assistente só recebe os alunos em designações ativas próprias.

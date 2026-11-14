@@ -1,6 +1,6 @@
 # Relatórios, estatísticas e feedback
 
-Define criação/consulta de relatórios de acompanhamento, avaliações por aspecto, estatísticas mensais e envio/consulta de feedback. Complementa os contratos de [autenticação](autenticacao-e-usuarios.md), [solicitações/designações](solicitacoes-e-designacoes.md) e [erros/permissões](erros-e-permissoes.md).
+Define criação/consulta de relatórios de acompanhamento, avaliações por aspecto, estatísticas mensais e envio/consulta de feedback. Consolida sob `/api/v1` os fluxos funcionais existentes e complementa os contratos de [autenticação](autenticacao-e-usuarios.md), [solicitações/designações](solicitacoes-e-designacoes.md) e [erros/permissões](erros-e-permissoes.md).
 
 ## Relatórios
 
@@ -9,7 +9,7 @@ Define criação/consulta de relatórios de acompanhamento, avaliações por asp
 **Acesso:** assistente autenticado com designação ativa para o aluno.
 **Objetivo:** registrar relatório de acompanhamento.
 
-**Payload ilustrativo:**
+**Payload:**
 
 ```json
 {
@@ -18,64 +18,59 @@ Define criação/consulta de relatórios de acompanhamento, avaliações por asp
   "data_inicio": "2026-01-01",
   "data_fim": "2026-01-15",
   "materia": "Matemática",
+  "titulo": "Relatório mensal",
+  "tipo": "Acompanhamento",
   "descricao": "Acompanhamento do período",
-  "avaliacoes": [
-    {
-      "aspecto": "adaptacao_ambiente",
+  "observacao": "",
+  "situacao": "Em andamento",
+  "avaliacoes": {
+    "adaptacao_ambiente": {
       "nota": 4,
       "comentario": ""
+    },
+    "ferramentas_auxilio": {
+      "nota": 5,
+      "comentario": "Usa recurso de ampliação."
     }
-  ]
+  }
 }
 ```
 
-O formato público de `aluno_id` é opaco; o serviço o resolve para o registro interno e verifica designação. Autor, categoria snapshot, designação e timestamps vêm do servidor. Campos adicionais (título, tipo, observação e campos específicos) e obrigatoriedade de avaliações para todos os aspectos da categoria: **[DECISÃO PENDENTE]**.
+`aluno_id` é ID público opaco, resolvido pelo servidor; matrícula não é chave de API. Autor, categoria snapshot, designação e timestamps vêm do servidor. Campos obrigatórios: `aluno_id`, `data_relatorio`, `materia`, `titulo`, `tipo`, `data_inicio`, `data_fim`, `descricao` não vazia e `avaliacoes`; `observacao` pode ser omitida ou vazia e é normalizada sem espaços externos. `situacao` é opcional e assume `Em andamento`. Não aceitar `responsavel` no corpo; ele é derivado do usuário autenticado.
 
-**Validações:** datas `YYYY-MM-DD`; `data_fim >= data_inicio`; relação entre data do relatório e período: **[DECISÃO PENDENTE]**; matéria conforme limite aprovado; notas inteiras de 1 a 5; avaliações compatíveis com a categoria snapshot do aluno. Aspectos obrigatórios e seus códigos precisam ser listados no contrato final.
+`materia` aceita até 120 caracteres; `titulo`, até 200; `tipo`, até 80 e somente `Atendimentos`, `Chamados`, `Acompanhamento` ou `Geral`; `situacao` aceita `Aberto`, `Em andamento` ou `Concluído`, e o valor legado `Todas` é normalizado para `Em andamento`; comentários por aspecto, até 2000 caracteres. Datas usam `YYYY-MM-DD`; `data_fim` não pode anteceder `data_inicio`. Não é exigido que `data_relatorio` esteja dentro do período. O aluno precisa ter categoria funcional válida:
 
-**Resposta `201`:**
+| Categoria | Aspectos obrigatórios |
+|---|---|
+| `CEGO` | `adaptacao_ambiente`, `ferramentas_auxilio` |
+| `SURDO` | `adaptacao_ambiente`, `ferramentas_auxilio` |
+| `AUTISMO` | `socializacao`, `integracao_ambiente` |
+| `INTELECTUAL` | `compreensao_conteudo`, `comportamento_sala` |
 
-```json
-{
-  "id": "rel_123",
-  "aluno_id": "alu_123",
-  "data_relatorio": "2026-01-15",
-  "data_inicio": "2026-01-01",
-  "data_fim": "2026-01-15",
-  "materia": "Matemática",
-  "descricao": "Acompanhamento do período",
-  "avaliacoes": [
-    {
-      "aspecto": "adaptacao_ambiente",
-      "nota": 4,
-      "comentario": ""
-    }
-  ],
-  "criado_em": "2026-01-15T12:00:00-03:00"
-}
-```
+`avaliacoes` é um objeto indexado pelo código do aspecto e deve conter exatamente os dois aspectos da categoria do aluno. Cada nota é inteiro de 1 a 5; comentário é opcional e, se omitido, vira string vazia. A categoria é snapshot do servidor e não pode ser escolhida pelo cliente.
 
-**Erros:** `400` payload/data/nota/aspecto inválido; `401`; `403` sem designação ou perfil; `404` aluno não encontrado/oculto; `409` categoria sem aspectos configurados ou conflito de estado.
+**Resposta `201`:** relatório criado com os campos normalizados, dois aspectos avaliados, categoria snapshot, identificador público e data de criação.
+
+**Erros:** `400` payload/data/nota/aspecto inválido; `401`; `403` perfil sem permissão; `404` aluno inexistente ou sem designação ativa para o assistente; `409` categoria sem aspectos configurados ou conflito de estado.
 
 ### `GET /api/v1/relatorios`
 
-**Acesso:** assistente consulta somente relatórios dentro do escopo autorizado; coordenação e demais perfis conforme decisão: **[DECISÃO PENDENTE]**.
-**Objetivo:** listar relatórios.
+**Acesso:** assistente autenticado; retorna somente relatórios criados por esse assistente.
+**Objetivo:** listar relatórios para consulta/exportação.
 
-Filtros por aluno, matéria e período, paginação e inclusão de avaliações: **[DECISÃO PENDENTE]**. Não aceitar `assistente_id` como autorização. Sem registros, retornar lista vazia. Se lista puder crescer sem limite, definir paginação antes de produção.
-
+**Parâmetros:** sem filtros ou paginação nesta versão. Sem registros, retorna lista vazia.
 **Erros:** `401`; `403`.
 
 ## Estatísticas
 
 ### `GET /api/v1/relatorios/estatisticas`
 
-**Acesso:** coordenação, conforme o comportamento administrativo atual.
-**Objetivo:** consultar estatísticas mensais agregadas.
+**Acesso:** coordenação.
+**Objetivo:** consultar estatísticas mensais agregadas de todos os relatórios.
 
-Filtros propostos: `aluno_id`, `materia`, `data_inicio`, `data_fim`; confirmar quais serão suportados. A rota antiga possui consulta agregada por matéria e consulta individual por matrícula. Unificá-las nesta rota com `aluno_id` ou manter endpoint separado é **[DECISÃO PENDENTE]**.
+Único filtro: `materia`, com comparação sem distinção entre maiúsculas/minúsculas. Sem filtro, inclui todos os relatórios. `materias` lista as matérias existentes; `estatisticas_mensais` contém os resultados do filtro e meses em ordem crescente.
 
-**Resposta `200` ilustrativa:**
+**Resposta `200`:**
 
 ```json
 {
@@ -85,27 +80,31 @@ Filtros propostos: `aluno_id`, `materia`, `data_inicio`, `data_fim`; confirmar q
       "mes": "2026-01",
       "quantidade_relatorios": 2,
       "media": 4.25,
-      "medias_aspectos": [
-        {
-          "codigo": "adaptacao_ambiente",
-          "nome": "Adaptação ao ambiente",
-          "media": 4.5
-        }
-      ]
+      "medias_aspectos": {
+        "adaptacao_ambiente": 4.5,
+        "ferramentas_auxilio": 4.0
+      }
     }
   ]
 }
 ```
 
-Comportamento observado: agrupar pela data do relatório; `quantidade_relatorios` conta relatórios distintos; a média geral usa cada nota como observação, e a média por aspecto usa as notas daquele aspecto. Confirmar fórmula/denominador antes de tratá-la como definitiva. Sem avaliações, não inventar média zero; representação (`null`, ausência ou omissão) é **[DECISÃO PENDENTE]**. Resultados devem respeitar todos os filtros e o escopo do perfil.
+O mês é agrupado pela `data_relatorio`. `quantidade_relatorios` conta relatórios distintos com ao menos uma nota válida. `media` é a média aritmética de todas as notas individuais do mês (cada nota tem o mesmo peso); `medias_aspectos` calcula a média de cada aspecto separadamente. Médias são arredondadas a duas casas. Mês sem nota válida não aparece; não retornar média zero inventada.
 
-**Erros:** `400` filtro inválido; `401`; `403`; `404` aluno inexistente/oculto conforme política.
+### `GET /api/v1/alunos/:alunoId/estatisticas`
+
+**Acesso:** coordenação.
+**Objetivo:** consultar histórico estatístico individual. `alunoId` é ID público opaco; matrícula não é usada como chave da rota.
+
+Aceita o mesmo filtro opcional `materia`. A resposta contém resumo público do aluno, lista de matérias encontradas, aspectos da categoria snapshot e `estatisticas_mensais` calculadas pela mesma fórmula da consulta geral.
+
+**Erros:** `400` filtro inválido; `401`; `403`; `404` aluno inexistente/oculto.
 
 ## Feedback
 
 ### `POST /api/v1/feedback`
 
-**Acesso inicial proposto:** aluno, assistente ou professor autenticado, conforme o sistema atual. Envio anônimo não está previsto pelo schema atual e exige aprovação/mudança de modelo.
+**Acesso:** aluno, assistente ou professor autenticado. Coordenação não envia feedback.
 
 **Payload:**
 
@@ -117,19 +116,9 @@ Comportamento observado: agrupar pela data do relatório; `quantidade_relatorios
 }
 ```
 
-Nome, e-mail e usuário são derivados da sessão; não aceitar esses campos no body. Limite de assunto/comentário: **[DECISÃO PENDENTE]**.
+`assunto` aceita `Atendimento`, `Usabilidade do sistema`, `Sugestão` ou `Outro` (máximo de 120 caracteres); `avaliacao` é inteiro de 1 a 5; `comentario` é obrigatório, aparado e armazenado como texto, sem limite funcional próprio além do limite global do corpo HTTP. Usuário, nome e e-mail são derivados da sessão e gravados como snapshot; não aceitar identidade enviada no corpo. Feedback não é anônimo.
 
-**Resposta `201`:**
-
-```json
-{
-  "id": "fee_123",
-  "assunto": "Usabilidade do sistema",
-  "avaliacao": 5,
-  "criado_em": "2026-01-15T12:00:00-03:00"
-}
-```
-
+**Resposta `201`:** DTO com ID opaco, assunto, avaliação e data de criação.
 **Erros:** `400` conteúdo inválido; `401`; `403` perfil não autorizado.
 
 ### `GET /api/v1/feedback`
@@ -137,17 +126,17 @@ Nome, e-mail e usuário são derivados da sessão; não aceitar esses campos no 
 **Acesso:** coordenação.
 **Objetivo:** consultar feedbacks recebidos.
 
-**Resposta `200`:** lista ordenada por data, contendo somente os campos aprovados. Se e-mail/nome forem necessários para gestão, registrar isso na decisão de privacidade; paginação/limite: **[DECISÃO PENDENTE]**. Para ausência de registros, lista vazia.
-
+**Resposta `200`:** lista completa em ordem decrescente de criação, contendo assunto, avaliação, comentário e nome/e-mail snapshot do autor para gestão administrativa. Sem registros, retorna lista vazia; sem paginação nesta versão.
 **Erros:** `401`; `403`.
 
 ## Cenários mínimos
 
 - Assistente sem designação não cria relatório para o aluno.
-- Nota fora de 1–5, avaliação duplicada/faltante ou aspecto incompatível é rejeitado.
+- Categoria e aspectos são derivados do cadastro; payload com conjunto diferente dos dois aspectos esperados retorna `400`.
+- Nota não inteira ou fora de 1–5, comentário acima de 2000 caracteres e matéria acima de 120 retornam `400`.
 - Falha ao inserir avaliação não deixa relatório parcial.
-- Assistente não lista dados fora do escopo permitido.
-- Estatísticas filtram corretamente, contam relatórios distintos e usam fórmula aprovada.
-- Sem dados/avaliações não significa média zero.
-- Feedback usa identidade da sessão; tentativa de informar nome/e-mail/usuário arbitrário é rejeitada.
-- Apenas coordenação consulta feedback; comentários são tratados como texto não confiável.
+- Assistente não lista relatórios de outro assistente; coordenação não usa a rota de listagem de relatórios.
+- Estatísticas filtram por matéria, contam relatórios distintos e usam a fórmula definida.
+- Meses sem notas não aparecem como média zero.
+- Apenas coordenação consulta estatísticas/feedback; somente aluno, assistente e professor enviam feedback.
+- Feedback usa identidade da sessão; comentário é tratado como texto não confiável.
