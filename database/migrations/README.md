@@ -60,3 +60,41 @@ JOIN public.categorias_deficiencia AS c
   ON c.id_categoria = a.id_categoria
 ORDER BY c.codigo, a.codigo;
 ```
+
+## Validação em ambiente de desenvolvimento
+
+Os testes unitários não substituem a validação real de conexão, TLS, migration,
+seeds e permissões. A validação integrada fica desativada por padrão.
+
+No PowerShell:
+
+```powershell
+$env:RUN_DATABASE_INTEGRATION_TESTS = "1"
+$env:DATABASE_URL = "<DATABASE_URL_DO_SUPABASE_DE_DESENVOLVIMENTO>"
+npm test
+Remove-Item Env:RUN_DATABASE_INTEGRATION_TESTS
+Remove-Item Env:DATABASE_URL
+```
+
+O teste executa somente `SELECT 1 AS result`, fecha o pool no `finally` e não
+cria nem altera dados. Não use URL, senha ou token de produção. Não registre o
+valor de `DATABASE_URL` em commits, logs ou evidências.
+
+Antes da primeira aplicação real no ambiente isolado:
+
+1. Confirme o nome do projeto Supabase.
+2. Confirme que o banco está vazio e separado de dados reais.
+3. Aplique somente `001_initial_schema.sql`.
+4. Confira tabelas, colunas, tipos, FKs, índices, constraints, seeds, RLS e
+   revogações das roles `anon` e `authenticated`.
+5. Execute o teste integrado com a variável opt-in.
+6. Inicie o servidor e confirme `/health` com `200` e `/health/ready`.
+7. Registre apenas a versão da migration, ambiente e resultado observado.
+
+### Evidência desta entrega
+
+Esta entrega inclui o teste opt-in, mas não comprova conexão real nem aplicação
+da migration. O estado atual foi validado com build e testes unitários sem
+credenciais. Conexão real, aplicação da migration e inspeção do schema continuam
+pendentes até serem executados manualmente em um projeto Supabase de
+desenvolvimento isolado.
