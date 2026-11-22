@@ -186,7 +186,7 @@ function authHeaders(extra: HeadersInit = {}): Headers {
   if (token()) headers.set('Authorization', `Bearer ${token()}`);
   return headers;
 }
-async function api<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
+export async function api<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);
   if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
