@@ -1,10 +1,13 @@
 import { Router } from "express";
+import type { DatabaseProbe } from "../database/health.js";
 import { apiV1Router } from "./v1/index.js";
+import { createHealthRouter } from "./health.routes.js";
 
-export const routes = Router();
+export function createRoutes(database: DatabaseProbe) {
+  const routes = Router();
 
-routes.get("/health", (_request, response) => {
-  response.status(200).json({ status: "ok" });
-});
+  routes.use("/health", createHealthRouter(database));
+  routes.use("/api/v1", apiV1Router);
 
-routes.use("/api/v1", apiV1Router);
+  return routes;
+}

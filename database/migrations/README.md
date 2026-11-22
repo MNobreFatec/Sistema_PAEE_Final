@@ -1,0 +1,100 @@
+# Migrations do PAEE
+
+## Banco de desenvolvimento
+
+Aplicar migrations somente no projeto Supabase de desenvolvimento. Confirmar o
+nome do projeto e o schema `public` antes de executar qualquer SQL no painel.
+Não usar credenciais reais ou dados institucionais neste ambiente.
+
+## Primeira aplicação
+
+1. Confirmar que o projeto de desenvolvimento está vazio.
+2. Confirmar que a extensão ou função `gen_random_uuid()` está disponível.
+3. Revisar `001_initial_schema.sql` e compará-lo com `database/schema/data-model.md`.
+4. Executar `001_initial_schema.sql` uma única vez pelo SQL Editor ou pelo
+   mecanismo de migrations escolhido pela equipe.
+5. Conferir tabelas, foreign keys, índices, constraints, seeds, RLS e revogação
+   das roles `anon` e `authenticated`.
+6. Registrar em qual projeto e em qual data a migration foi aplicada.
+
+Esta migration não cria usuários, não importa o JSON legado e não cria bucket
+de Storage. Ela cria o banco relacional base e os dados de referência.
+
+## Próximas alterações
+
+- Não editar uma migration já aplicada em ambiente compartilhado.
+- Criar um novo arquivo numerado para cada alteração posterior.
+- Alterações manuais no painel devem virar migration revisada no repositório.
+- Testar toda alteração em banco descartável antes de aplicar em ambiente compartilhado.
+- Não misturar aplicação manual pelo SQL Editor com execução automática sem
+  registro da versão aplicada.
+- Não executar migration de dados legado sem plano separado de cópia,
+  validação, rollback e aprovação.
+
+## Recuperação
+
+Se o SQL falhar, verificar se o bloco `BEGIN/COMMIT` revertido deixou objetos
+parciais. Corrigir o arquivo antes de repetir a aplicação em banco vazio.
+Não apagar dados manualmente nem executar trechos aleatórios sem conferir o
+estado do banco.
+
+## Verificações sugeridas
+
+```sql
+SELECT tc.table_name, tc.constraint_name, tc.constraint_type
+FROM information_schema.table_constraints AS tc
+WHERE tc.constraint_schema = 'public'
+ORDER BY tc.table_name, tc.constraint_type, tc.constraint_name;
+```
+
+```sql
+SELECT codigo, nome
+FROM public.tipos_usuario
+ORDER BY codigo;
+```
+
+```sql
+SELECT c.codigo AS categoria, a.codigo, a.nome
+FROM public.aspectos_avaliacao AS a
+JOIN public.categorias_deficiencia AS c
+  ON c.id_categoria = a.id_categoria
+ORDER BY c.codigo, a.codigo;
+```
+
+## Validação em ambiente de desenvolvimento
+
+Os testes unitários não substituem a validação real de conexão, TLS, migration,
+seeds e permissões. A validação integrada fica desativada por padrão.
+
+No PowerShell:
+
+```powershell
+$env:RUN_DATABASE_INTEGRATION_TESTS = "1"
+$env:DATABASE_URL = "<DATABASE_URL_DO_SUPABASE_DE_DESENVOLVIMENTO>"
+npm test
+Remove-Item Env:RUN_DATABASE_INTEGRATION_TESTS
+Remove-Item Env:DATABASE_URL
+```
+
+O teste executa somente `SELECT 1 AS result`, fecha o pool no `finally` e não
+cria nem altera dados. Não use URL, senha ou token de produção. Não registre o
+valor de `DATABASE_URL` em commits, logs ou evidências.
+
+Antes da primeira aplicação real no ambiente isolado:
+
+1. Confirme o nome do projeto Supabase.
+2. Confirme que o banco está vazio e separado de dados reais.
+3. Aplique somente `001_initial_schema.sql`.
+4. Confira tabelas, colunas, tipos, FKs, índices, constraints, seeds, RLS e
+   revogações das roles `anon` e `authenticated`.
+5. Execute o teste integrado com a variável opt-in.
+6. Inicie o servidor e confirme `/health` com `200` e `/health/ready`.
+7. Registre apenas a versão da migration, ambiente e resultado observado.
+
+### Evidência desta entrega
+
+Esta entrega inclui o teste opt-in, mas não comprova conexão real nem aplicação
+da migration. O estado atual foi validado com build e testes unitários sem
+credenciais. Conexão real, aplicação da migration e inspeção do schema continuam
+pendentes até serem executados manualmente em um projeto Supabase de
+desenvolvimento isolado.

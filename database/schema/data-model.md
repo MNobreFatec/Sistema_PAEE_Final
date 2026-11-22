@@ -1,0 +1,90 @@
+# Modelo de dados do PAEE
+
+## Princípios
+
+- PostgreSQL é acessado pelo backend; o navegador não conecta ao banco.
+- FKs apontam para tipos compatíveis e nomes de tabela/coluna qualificados.
+- Todas as tabelas operacionais usam PK BIGINT gerada por identity.
+- IDs públicos UUID são colunas únicas estáveis; não substituem nem alteram as PKs/FKs BIGINT.
+- Senhas são armazenadas somente como bcrypt em `usuarios.senha_hash`.
+- E-mails são normalizados para minúsculas e têm unicidade por `lower(email)`.
+- Dados relacionais são colunas/tabelas; usar JSONB somente para conteúdo
+  variável que não precisa de joins individuais.
+- PDFs ficam em bucket privado; no banco ficam metadados e chave opaca.
+- Não inserir dados de alunos reais como seed.
+
+## Entidades confirmadas
+
+| Entidade | Finalidade | Chave | Relações |
+|---|---|---|---|
+| `tipos_usuario` | Perfis ALUNO, PROFESSOR, ASSISTENTE e COORDENADOR. | BIGINT identity | Referenciada por usuários. |
+| `categorias_deficiencia` | Categorias CEGO, SURDO, AUTISMO e INTELECTUAL. | BIGINT identity | Usuários-aluno, solicitações e relatórios. |
+| `usuarios` | Conta, senha, nome, telefone, perfil e estado ativo. | BIGINT identity | Tipo, criador opcional e registros de perfil. |
+| `alunos` | Matrícula, curso, período e categoria. | BIGINT identity | Usuário um-a-um e solicitações/designações. |
+| `aspectos_avaliacao` | Dois aspectos por categoria. | BIGINT identity | Avaliações de relatório. |
+| `solicitacoes` | Chamado, motivo, autoria, categoria snapshot e estado. | BIGINT identity | Aluno, criador e um formulário. |
+| `designacoes` | Assistente designado ao aluno por período. | BIGINT identity | Aluno, assistente e criador. |
+| `formularios` | Plano associado à solicitação. | BIGINT identity | Solicitação, autor, aprovador, seções, assinaturas e anexo. |
+| `formulario_secoes` | Conteúdo nomeado editável. | BIGINT identity | Formulário e último editor. |
+| `relatorios` | Acompanhamento, matéria, período e situação. | BIGINT identity | Aluno, assistente, designação e categoria. |
+| `avaliacoes_relatorio` | Nota de 1 a 5 por aspecto. | BIGINT identity | Relatório e aspecto. |
+| `assinaturas_formulario` | Assinatura da coordenação ou assistente autor. | BIGINT identity | Formulário e usuário. |
+| `anexos_formulario` | Metadados de único PDF privado. | BIGINT identity | Formulário e remetente. |
+| `feedbacks` | Feedback autenticado com snapshot de nome/e-mail. | BIGINT identity | Usuário autenticado. |
+| `auditoria` | Eventos mínimos de operação e administração. | BIGINT identity | Ator opcional e alvo textual polimórfico. |
+
+## Relações e exclusões
+
+- Usuário/tipo: `RESTRICT`.
+- Usuário/aluno: ambos com `RESTRICT`.
+- Usuário criado por usuário: `criado_por ON DELETE SET NULL`.
+- Aluno/solicitação e aluno/designação: `RESTRICT`.
+- Solicitação/formulário: relação única em `id_solicitacao`, com `RESTRICT`.
+- Formulário/seções, assinaturas e anexo: `CASCADE`.
+- Relatório/avaliações: avaliações usam `CASCADE`; aspectos usam `RESTRICT`.
+- Relatório/designação: `SET NULL`.
+- Feedback/usuário e auditoria/ator: `RESTRICT` no feedback e `SET NULL` na auditoria.
+
+## Estados e unicidade
+
+- Solicitação: ABERTA, EM_ANALISE, EM_PREENCHIMENTO, AGUARDANDO_ASSINATURAS,
+  APROVADA, CONCLUIDA e INDEFERIDA.
+- Formulário: RASCUNHO, EM_PREENCHIMENTO, AGUARDANDO_ASSINATURAS e APROVADO.
+- E-mail normalizado e matrícula são únicos.
+- Categoria/código de aspecto e relatório/aspecto são únicos por composição.
+- Seção é única por nome dentro do formulário.
+- Assinatura é única por usuário no formulário; o rascunho revisado também usa
+  unicidade por formulário/papel.
+- Um formulário tem no máximo um anexo.
+- Data final da designação não pode anteceder a data inicial.
+- Sobreposição por aluno é rejeitada pelo backend; exclusão PostgreSQL fica para
+  validação posterior de concorrência.
+
+## Dados sensíveis
+
+Senha está somente em `senha_hash`. Nome, e-mail, telefone, matrícula, curso,
+período e categoria são dados pessoais e devem ser expostos somente pelo
+backend conforme perfil e escopo. Feedback guarda snapshot porque a conta pode
+alterar dados posteriormente.
+
+Categorias são funcionais: CEGO, SURDO, AUTISMO e INTELECTUAL. Não guardar
+diagnóstico clínico detalhado sem necessidade aprovada.
+
+## IDs públicos
+
+O backend resolve UUID público para PK BIGINT antes de usar relações internas.
+Adicionar `public_id UUID NOT NULL DEFAULT gen_random_uuid()` e índice único às
+tabelas expostas pela API: usuários, alunos, solicitações, formulários,
+designações, relatórios, feedbacks, assinaturas e anexos.
+
+## Consultas previstas
+
+- Solicitações por aluno/data e por estado.
+- Designações por aluno/período e assistente/período.
+- Relatórios por aluno/materia/data e assistente/data.
+- Médias mensais por `data_relatorio` e por aspecto em `avaliacoes_relatorio`.
+- Feedback por data.
+- Auditoria por data e entidade/alvo.
+
+O script base contém índices correspondentes e RLS com revogação das roles
+`anon` e `authenticated`. RLS não substitui autorização no backend.
