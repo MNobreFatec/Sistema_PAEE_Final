@@ -6,9 +6,17 @@ import { createApp } from "../src/app.js";
 
 let server: Server;
 let baseUrl: string;
+let databaseAvailable = true;
 
 before(async () => {
-  server = createApp().listen(0);
+  const database = {
+    async query() {
+      if (!databaseAvailable) {
+        throw new Error("Conexão de teste indisponível.");
+      }
+    },
+  };
+  server = createApp({ database }).listen(0);
   await once(server, "listening");
 
   const address = server.address();
@@ -34,6 +42,27 @@ test("GET /health retorna o estado do servidor", async () => {
 
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { status: "ok" });
+});
+
+test("GET /health/ready retorna pronto quando o banco responde", async () => {
+  const response = await fetch(`${baseUrl}/health/ready`);
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { status: "ready" });
+});
+
+test("GET /health/ready retorna indisponível quando o banco falha", async () => {
+  databaseAvailable = false;
+
+  try {
+    const response = await fetch(`${baseUrl}/health/ready`);
+    const body = await response.json();
+
+    assert.equal(response.status, 503);
+    assert.equal(body.erro.codigo, "BANCO_INDISPONIVEL");
+  } finally {
+    databaseAvailable = true;
+  }
 });
 
 test("rota desconhecida usa o formato comum de erro", async () => {
