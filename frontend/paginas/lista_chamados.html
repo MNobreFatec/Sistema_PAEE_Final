@@ -26,7 +26,7 @@
     <div class="menu-label">
      MENU PRINCIPAL
     </div>
-    <div class="side-links">
+    <nav class="side-links" aria-label="Navegação principal">
      <a class="" href="tela_inicial.html">
       <span class="symbol">
        ⌂
@@ -45,7 +45,7 @@
       </span>
       Criar relat&oacute;rio
      </a>
-     <a class="active" href="lista_chamados.html">
+     <a class="active" href="lista_chamados.html" aria-current="page">
       <span class="symbol">
        ☷
       </span>
@@ -61,14 +61,14 @@
      <a href="historico.html"><span class="symbol">◷</span>Histórico</a>
      <a href="designacao_assistente.html"><span class="symbol">♙</span>Designações</a>
      <a href="assinaturas.html"><span class="symbol">✓</span>Assinaturas</a>
-    </div>
+    </nav>
     <div class="sidebar-footer">
      Fatec Indaiatuba
      <br>
-     Ambiente local — armazenamento JSON
+     Portal PAEE
     </div>
    </aside>
-   <div class="content">
+   <main class="content">
     <div class="top">
      <div>
       <h1>
@@ -82,7 +82,7 @@
      <div class="date" id="date">
      </div>
     </div>
-    <section class="panel" style="max-width:1000px" data-role-only="ALUNO">
+    <section class="panel panel--wide" data-role-only="ALUNO">
      <h3>Abrir chamado</h3>
      <p class="muted">Preencha os dados abaixo e clique em Enviar chamado. O registro será salvo no sistema e aparecerá na lista.</p>
      <form id="solicitacaoForm">
@@ -109,7 +109,7 @@
        <small>
         Total de chamados
        </small>
-       <strong>0</strong>
+       <strong>—</strong>
       </div>
       <span class="iconbox">
        ☷
@@ -120,7 +120,7 @@
        <small>
         Abertos
        </small>
-       <strong>0</strong>
+       <strong>—</strong>
       </div>
       <span class="iconbox">
        !
@@ -131,7 +131,7 @@
        <small>
         Em andamento
        </small>
-       <strong>0</strong>
+       <strong>—</strong>
       </div>
       <span class="iconbox">
        ◷
@@ -142,7 +142,7 @@
        <small>
         Conclu&iacute;dos
        </small>
-       <strong>0</strong>
+       <strong>—</strong>
       </div>
       <span class="iconbox">
        &checkmark;
@@ -150,7 +150,7 @@
      </div>
     </section>
     <section class="panel">
-     <div class="top" style="margin-bottom:18px">
+     <div class="top top--compact">
       <div>
        <h3>
         Todos os chamados
@@ -160,9 +160,11 @@
        </p>
       </div>
      </div>
-     <div class="toolbar">
-      <input aria-label="Pesquisar chamados" id="search" placeholder="Pesquisar chamados...">
-      <select aria-label="Filtrar por status" id="filter">
+     <div class="toolbar" role="search">
+      <label class="visually-hidden" for="search">Pesquisar chamados</label>
+      <input id="search" placeholder="Pesquisar chamados...">
+      <label class="visually-hidden" for="filter">Filtrar por status</label>
+      <select id="filter">
        <option value>
         Todos os status
        </option>
@@ -179,22 +181,22 @@
       <table id="tickets">
        <thead>
         <tr>
-         <th>
+         <th scope="col">
           N&uacute;mero
          </th>
-         <th>
+         <th scope="col">
           Assunto
          </th>
-         <th>
+         <th scope="col">
           Setor
          </th>
-         <th>
+         <th scope="col">
           Data
          </th>
-         <th>
+         <th scope="col">
           Status
          </th>
-         <th>
+         <th scope="col">
           A&ccedil;&atilde;o
          </th>
         </tr>
@@ -202,16 +204,16 @@
        <tbody id="ticketsBody"><tr><td colspan="6">Carregando solicitações...</td></tr></tbody>
       </table>
      </div>
-     <section class="panel" id="detalhesChamado" hidden aria-live="polite" style="margin-top:18px">
+     <section class="panel panel--spaced" id="detalhesChamado" hidden aria-live="polite">
       <div class="top"><h3>Detalhes do chamado</h3><button class="btn secondary" id="fecharDetalhesChamado" type="button">Fechar detalhes</button></div>
       <div id="detalhesChamadoConteudo"></div>
      </section>
-     <p class="muted" style="margin-top:17px">
+     <p class="muted muted--spaced">
       Os chamados exibidos são carregados das solicitações cadastradas no sistema.
      </p>
      <p class="message" id="statusMessageTickets" role="status" aria-live="polite"></p>
     </section>
-   </div>
+   </main>
   </div>
   <script src="../js/telas.js">
   </script>

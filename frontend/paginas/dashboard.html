@@ -26,7 +26,7 @@
     <div class="menu-label">
      MENU PRINCIPAL
     </div>
-    <div class="side-links">
+    <nav class="side-links" aria-label="Navegação principal">
      <a class="" href="tela_inicial.html">
       <span class="symbol">
        ⌂
@@ -51,21 +51,21 @@
       </span>
       Chamados
      </a>
-     <a class="active" href="dashboard.html">
+     <a class="active" href="dashboard.html" aria-current="page">
       <span class="symbol">
        ▥
       </span>
       Dashboard
      </a>
      <a href="estatisticas_aluno.html">Estatísticas dos alunos</a>
-    </div>
+    </nav>
     <div class="sidebar-footer">
      Fatec Indaiatuba
      <br>
-     Ambiente local — armazenamento JSON
+     Portal PAEE
     </div>
    </aside>
-   <div class="content">
+   <main class="content">
     <div class="top">
      <div>
       <h1>
@@ -84,9 +84,7 @@
        <small>
         Total de chamados
        </small>
-       <strong>
-        0
-       </strong>
+       <strong>—</strong>
       </div>
       <span class="iconbox">
        ☷
@@ -97,9 +95,7 @@
        <small>
         Chamados abertos
        </small>
-       <strong>
-        0
-       </strong>
+       <strong>—</strong>
       </div>
       <span class="iconbox">
        !
@@ -110,9 +106,7 @@
        <small>
         Em andamento
        </small>
-       <strong>
-        0
-       </strong>
+       <strong>—</strong>
       </div>
       <span class="iconbox">
        ◷
@@ -123,9 +117,7 @@
        <small>
         Conclu&iacute;dos
        </small>
-       <strong>
-        0
-       </strong>
+       <strong>—</strong>
       </div>
       <span class="iconbox">
        &checkmark;
@@ -140,7 +132,7 @@
       <p class="muted">
        Volume de solicitações cadastradas no ambiente atual.
       </p>
-      <div class="chart" id="chamadosPorMes" aria-live="polite">Carregando solicitações...</div>
+      <div class="chart" id="chamadosPorMes" role="group" aria-label="Solicitações registradas nos últimos seis meses" aria-live="polite">Carregando solicitações...</div>
      </section>
      <section class="panel">
       <h3>
@@ -149,13 +141,13 @@
       <p class="muted">
        Distribui&ccedil;&atilde;o por status.
       </p>
-      <div id="statusResumo" style="font-size:13px" aria-live="polite">Carregando solicitações...</div>
+      <div id="statusResumo" class="status-summary" aria-live="polite">Carregando solicitações...</div>
       <div class="note">
        Carregando dados persistidos pela API.
       </div>
      </section>
     </div>
-    <section class="panel" style="margin-top:24px" data-role-only="COORDENADOR">
+    <section class="panel panel--spaced" data-role-only="COORDENADOR">
      <h3>Pesquisar aluno</h3>
      <p class="muted">Pesquise por nome ou matrícula e abra as estatísticas individuais.</p>
      <form id="pesquisaAlunoDashboard" class="toolbar">
@@ -164,7 +156,7 @@
      </form>
      <p id="pesquisaAlunoMensagem" class="message" role="status" aria-live="polite"></p>
     </section>
-    <section class="panel" style="margin-top:24px">
+    <section class="panel panel--spaced">
      <h3>
       Atalhos de gerenciamento
      </h3>
@@ -180,7 +172,7 @@
       </a>
      </div>
     </section>
-   </div>
+   </main>
   </div>
   <script src="../js/telas.js">
   </script>

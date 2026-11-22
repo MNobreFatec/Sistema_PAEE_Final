@@ -95,7 +95,7 @@
 
       <div class="flex justify-end items-center text-xs text-fatec-slate">
         <span>Precisa de suporte?</span>
-        <a href="https://fatecindaiatuba.edu.br/contato" target="_blank" class="ml-2 font-semibold text-fatec-red hover:underline">Fale conosco</a>
+        <a href="https://fatecindaiatuba.edu.br/contato" target="_blank" rel="noopener noreferrer" class="ml-2 font-semibold text-fatec-red hover:underline">Fale conosco</a>
       </div>
 
       <!-- Container limpo sem bordas externas, mantendo o foco nos campos de login -->
@@ -165,6 +165,7 @@
                 type="button"
                 id="togglePasswordBtn"
                 onclick="togglePasswordVisibility()"
+                aria-label="Mostrar ou ocultar senha"
                 class="absolute inset-y-0 right-0 pr-3.5 flex items-center text-gray-400 hover:text-fatec-slate focus:outline-none"
                 title="Mostrar ou ocultar senha"
               >
@@ -185,7 +186,7 @@
 
         <p class="text-center text-xs text-fatec-slate mt-8">
           Novo na Fatec Indaiatuba?
-          <a href="https://siga.cps.sp.gov.br" target="_blank" class="font-semibold text-fatec-red hover:underline">
+          <a href="https://siga.cps.sp.gov.br" target="_blank" rel="noopener noreferrer" class="font-semibold text-fatec-red hover:underline">
             Ative seu primeiro acesso
           </a>
         </p>
@@ -202,24 +203,24 @@
           <span>•</span>
           <a href="#" onclick="showInfoModal('Privacidade & LGPD', 'Seus dados acadêmicos são tratados com total sigilo nos termos da Lei Geral de Proteção de Dados (LGPD).'); return false;" class="hover:text-fatec-slate transition-colors">Privacidade</a>
           <span>•</span>
-          <a href="https://vestibularfatec.com.br" target="_blank" class="hover:text-fatec-slate transition-colors">Vestibular</a>
+          <a href="https://vestibularfatec.com.br" target="_blank" rel="noopener noreferrer" class="hover:text-fatec-slate transition-colors">Vestibular</a>
         </div>
       </footer>
 
     </main>
   </div>
 
-  <div id="infoModal" class="fixed inset-0 z-50 hidden bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+  <div id="infoModal" class="fixed inset-0 z-50 hidden bg-black/50 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-gray-100 transform transition-all">
       <div class="flex justify-between items-center mb-3">
         <h3 id="modalTitle" class="text-base font-bold text-fatec-dark"></h3>
-        <button onclick="closeInfoModal()" class="text-gray-400 hover:text-gray-600 p-1">
+        <button type="button" onclick="closeInfoModal()" aria-label="Fechar janela" class="text-gray-400 hover:text-gray-600 p-1">
           <i class="fa-solid fa-xmark"></i>
         </button>
       </div>
       <p id="modalContent" class="text-sm text-fatec-slate leading-relaxed mb-6"></p>
       <div class="flex justify-end">
-        <button onclick="closeInfoModal()" class="px-4 py-2 rounded-lg bg-fatec-red text-white text-xs font-semibold hover:bg-fatec-darkred transition-colors">
+        <button type="button" onclick="closeInfoModal()" class="px-4 py-2 rounded-lg bg-fatec-red text-white text-xs font-semibold hover:bg-fatec-darkred transition-colors">
           Compreendi
         </button>
       </div>

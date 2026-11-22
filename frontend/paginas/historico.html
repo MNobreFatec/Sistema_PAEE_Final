@@ -26,7 +26,7 @@
     <div class="menu-label">
      MENU PRINCIPAL
     </div>
-    <div class="side-links">
+    <nav class="side-links" aria-label="Navegação principal">
      <a class="" href="tela_inicial.html">
       <span class="symbol">
        ⌂
@@ -45,7 +45,7 @@
       </span>
       Criar relat&oacute;rio
      </a>
-     <a class="active" href="lista_chamados.html">
+     <a href="lista_chamados.html">
       <span class="symbol">
        ☷
       </span>
@@ -58,17 +58,17 @@
       Dashboard
      </a>
      <a href="solicitacao_paee.html"><span class="symbol">＋</span>Solicitação PAEE</a>
-     <a href="historico.html"><span class="symbol">◷</span>Histórico</a>
+     <a class="active" href="historico.html" aria-current="page"><span class="symbol">◷</span>Histórico</a>
      <a href="designacao_assistente.html"><span class="symbol">♙</span>Designações</a>
      <a href="assinaturas.html"><span class="symbol">✓</span>Assinaturas</a>
-    </div>
+    </nav>
     <div class="sidebar-footer">
      Fatec Indaiatuba
      <br>
-     Ambiente local — armazenamento JSON
+     Portal PAEE
     </div>
    </aside>
-   <div class="content">
+   <main class="content">
     <div class="top">
      <div>
       <h1>
@@ -81,8 +81,8 @@
      <div class="date" id="date">
      </div>
     </div>
-    <section class="panel"><h3>Histórico</h3><div class="form-grid"><div class="field"><label for="matriculaHistorico">Matrícula</label><input id="matriculaHistorico" type="text"></div><div class="field" data-role-only="COORDENADOR"><button id="buscarHistorico" type="button">Consultar matrícula</button></div></div><div id="historicoResultado" class="table-wrap"></div></section>
-   </div>
+    <section class="panel"><h3>Histórico</h3><div class="form-grid"><div class="field"><label for="matriculaHistorico">Matrícula</label><input id="matriculaHistorico" type="text"></div><div class="field" data-role-only="COORDENADOR"><button id="buscarHistorico" type="button">Consultar matrícula</button></div></div><div id="historicoResultado" class="table-wrap" aria-live="polite">Carregando histórico...</div></section>
+   </main>
   </div>
   <script src="../js/telas.js">
   </script>

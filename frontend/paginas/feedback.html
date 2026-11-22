@@ -26,14 +26,14 @@
     <div class="menu-label">
      MENU PRINCIPAL
     </div>
-    <div class="side-links">
+    <nav class="side-links" aria-label="Navegação principal">
      <a class="" href="tela_inicial.html">
       <span class="symbol">
        ⌂
       </span>
       In&iacute;cio
      </a>
-     <a class="active" href="feedback.html">
+     <a class="active" href="feedback.html" aria-current="page">
       <span class="symbol">
        &star;
       </span>
@@ -61,14 +61,14 @@
      <a href="historico.html"><span class="symbol">◷</span>Histórico</a>
      <a href="designacao_assistente.html"><span class="symbol">♙</span>Designações</a>
      <a href="assinaturas.html"><span class="symbol">✓</span>Assinaturas</a>
-    </div>
+    </nav>
     <div class="sidebar-footer">
      Fatec Indaiatuba
      <br>
-     Ambiente local — armazenamento JSON
+     Portal PAEE
     </div>
    </aside>
-   <div class="content">
+   <main class="content">
     <div class="top">
      <div>
       <h1>
@@ -100,7 +100,7 @@
          <label for="email">
           E-mail
          </label>
-         <input id="email" placeholder="seu@email.com" required type="email">
+         <input id="email" name="email" autocomplete="email" placeholder="seu@email.com" required type="email">
         </div>
         <div class="field full">
          <label for="assunto">
@@ -186,12 +186,12 @@
       <div class="item">
        &checkmark; Identificar novas necessidades
       </div>
-      <div class="note" style="margin-top:22px">
-       Os dados enviados são registrados no armazenamento local do sistema.
+      <div class="note note--spaced">
+       Os dados enviados são registrados pelo sistema.
       </div>
      </section>
     </div>
-   </div>
+   </main>
   </div>
   <script src="../js/telas.js">
   </script>

@@ -26,7 +26,7 @@
     <div class="menu-label">
      MENU PRINCIPAL
     </div>
-    <div class="side-links">
+    <nav class="side-links" aria-label="Navegação principal">
      <a class="" href="tela_inicial.html">
       <span class="symbol">
        ⌂
@@ -45,7 +45,7 @@
       </span>
       Criar relat&oacute;rio
      </a>
-     <a class="active" href="lista_chamados.html">
+     <a href="lista_chamados.html">
       <span class="symbol">
        ☷
       </span>
@@ -59,16 +59,16 @@
      </a>
      <a href="solicitacao_paee.html"><span class="symbol">＋</span>Solicitação PAEE</a>
      <a href="historico.html"><span class="symbol">◷</span>Histórico</a>
-     <a href="designacao_assistente.html"><span class="symbol">♙</span>Designações</a>
+     <a class="active" href="designacao_assistente.html" aria-current="page"><span class="symbol">♙</span>Designações</a>
      <a href="assinaturas.html"><span class="symbol">✓</span>Assinaturas</a>
-    </div>
+    </nav>
     <div class="sidebar-footer">
      Fatec Indaiatuba
      <br>
-     Ambiente local — armazenamento JSON
+     Portal PAEE
     </div>
    </aside>
-   <div class="content">
+   <main class="content">
     <div class="top">
      <div>
       <h1>
@@ -77,7 +77,7 @@
       <p>
        Consulte e acompanhe as solicita&ccedil;&otilde;es registradas.
       </p>
-     </div>
+     </main>
      <div class="date" id="date">
      </div>
     </div>
@@ -86,7 +86,7 @@
     <div class="field"><label for="assistente">ID do usuário assistente</label><input id="assistente" name="id_assistente" type="number" min="1" required></div>
     <div class="field"><label for="inicio">Data inicial</label><input id="inicio" name="data_inicio" type="date" required></div>
     <div class="field"><label for="fim">Data final (opcional)</label><input id="fim" name="data_fim" type="date"></div>
-    <div class="field full"><button type="submit">Salvar designação</button><p class="message" role="status"></p></div></div></form><div id="designacoesResultado"></div></section>
+    <div class="field full"><button type="submit">Salvar designação</button><p class="message" role="status"></p></div></div></form><div id="designacoesResultado" aria-live="polite">Carregando designações...</div></section>
    </div>
   </div>
   <script src="../js/telas.js">

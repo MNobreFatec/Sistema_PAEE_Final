@@ -26,7 +26,7 @@
     <div class="menu-label">
      MENU PRINCIPAL
     </div>
-    <div class="side-links">
+    <nav class="side-links" aria-label="Navegação principal">
      <a class="" href="tela_inicial.html">
       <span class="symbol">
        ⌂
@@ -39,7 +39,7 @@
       </span>
       Feedback
      </a>
-     <a class="active" href="criar_relatorio.html">
+     <a class="active" href="criar_relatorio.html" aria-current="page">
       <span class="symbol">
        ▤
       </span>
@@ -61,14 +61,14 @@
      <a href="historico.html"><span class="symbol">◷</span>Histórico</a>
      <a href="designacao_assistente.html"><span class="symbol">♙</span>Designações</a>
      <a href="assinaturas.html"><span class="symbol">✓</span>Assinaturas</a>
-    </div>
+    </nav>
     <div class="sidebar-footer">
      Fatec Indaiatuba
      <br>
-     Ambiente local — armazenamento JSON
+     Portal PAEE
     </div>
    </aside>
-   <div class="content">
+   <main class="content">
     <div class="top">
      <div>
       <h1>
@@ -81,7 +81,7 @@
      <div class="date" id="date">
      </div>
     </div>
-    <section class="panel" style="max-width:1000px">
+    <section class="panel panel--wide">
      <h3>
       Novo relat&oacute;rio
      </h3>
@@ -95,7 +95,7 @@
         <select id="matricula" name="matricula" required>
          <option value="">Carregando alunos designados...</option>
         </select>
-       </div>
+       </main>
        <div class="field">
         <label for="titulo">
          T&iacute;tulo do relat&oacute;rio

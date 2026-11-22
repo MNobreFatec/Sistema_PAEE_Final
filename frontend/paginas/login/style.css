@@ -32,3 +32,37 @@ body {
   border-color: #B20000;
   box-shadow: 0 0 0 3px rgba(178, 0, 0, 0.15);
 }
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible {
+  outline: 3px solid #1b5e9b;
+  outline-offset: 3px;
+}
+
+.input-focus-ring:focus-visible {
+  border-color: #1b5e9b;
+  box-shadow: 0 0 0 3px rgba(27, 94, 155, 0.2);
+}
+
+@media (max-width: 640px) {
+  input,
+  button {
+    min-height: 44px;
+  }
+
+  input.input-focus-ring {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
