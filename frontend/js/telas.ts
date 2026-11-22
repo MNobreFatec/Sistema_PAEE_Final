@@ -1,9 +1,119 @@
 /* Interface PAEE. A API, e não esta camada visual, aplica a autorização. */
+type UserRole = 'ALUNO' | 'ASSISTENTE' | 'PROFESSOR' | 'COORDENADOR';
+
+interface PaeeUser {
+  id_usuario?: number;
+  nome?: string | null;
+  email?: string | null;
+  nivel_usuario: UserRole;
+  matricula?: string | null;
+}
+
+interface Solicitation {
+  id_solicitacao: number;
+  matricula?: string | null;
+  motivo: string;
+  status: string;
+  criado_em?: string | null;
+  atualizado_em?: string | null;
+  categoria_deficiencia?: string | null;
+  formulario?: { id_formulario?: number } | null;
+}
+
+interface Student {
+  nome: string;
+  matricula: string;
+  categoria_deficiencia?: string | null;
+}
+
+interface Designation {
+  id_designacao: number;
+  matricula: string;
+  id_assistente: number;
+  data_inicio: string;
+  data_fim?: string | null;
+}
+
+interface Evaluation {
+  nota?: number | null;
+  comentario?: string | null;
+}
+
+interface Report {
+  id_relatorio: number;
+  id_aluno: string;
+  categoria_deficiencia: string;
+  materia?: string | null;
+  data_relatorio?: string | null;
+  data_inicio?: string | null;
+  data_fim?: string | null;
+  titulo?: string | null;
+  tipo?: string | null;
+  descricao?: string | null;
+  avaliacoes?: Record<string, Evaluation> | null;
+}
+
+interface MonthlyStatistic {
+  mes: string;
+  media: number;
+  medias_aspectos?: Record<string, number | null>;
+  quantidade_relatorios: number;
+}
+
+interface StudentStatistics {
+  aluno: Student;
+  estatisticas_mensais?: MonthlyStatistic[];
+  aspectos?: Array<{ chave: string; nome: string }>;
+  materias?: string[];
+}
+
+interface FeedbackRow {
+  criado_em?: string | null;
+  nome?: string | null;
+  email?: string | null;
+  assunto: string;
+  avaliacao: number;
+  comentario: string;
+}
+
+interface FormSummary {
+  id_formulario: number;
+  id_solicitacao: number;
+  status: string;
+  secoes?: Record<string, unknown> | null;
+  assinaturas?: unknown[] | null;
+  anexo?: unknown;
+}
+
+interface AdminUser extends PaeeUser {
+  categoria_deficiencia?: string | null;
+  curso?: string | null;
+  periodo?: string | null;
+  telefone?: string | null;
+  ativo?: boolean;
+}
+
+interface AuditEvent {
+  ocorrido_em?: string | null;
+  ator_id_usuario: number;
+  ator_papel: string;
+  acao: string;
+  entidade: string;
+  alvo_id: number | string;
+}
+
+declare global {
+  interface Window {
+    PAEE_API_URL?: string;
+    carregarResumoVisual?: () => Promise<void>;
+  }
+}
+
 const API = window.PAEE_API_URL || '';
 const token = () => sessionStorage.getItem('paee_token') || '';
-let currentUser = null;
-let cachedReports = [];
-const allowedTransitions = {
+let currentUser: PaeeUser | null = null;
+let cachedReports: Report[] = [];
+const allowedTransitions: Record<string, string[]> = {
   ABERTA: ['EM_ANALISE', 'INDEFERIDA'],
   EM_ANALISE: ['EM_PREENCHIMENTO', 'INDEFERIDA'],
   EM_PREENCHIMENTO: ['AGUARDANDO_ASSINATURAS', 'EM_ANALISE'],
@@ -12,7 +122,7 @@ const allowedTransitions = {
   CONCLUIDA: [],
   INDEFERIDA: [],
 };
-const labels = {
+const labels: Record<string, string> = {
   ABERTA: 'Aberta',
   EM_ANALISE: 'Em análise',
   EM_PREENCHIMENTO: 'Em preenchimento',
@@ -25,7 +135,7 @@ const labels = {
   RASCUNHO: 'Rascunho',
   APROVADO: 'Aprovado',
 };
-const categoryFields = {
+const categoryFields: Record<string, Array<[string, string]>> = {
   CEGO: [
     ['adaptacao_ambiente', 'Adaptação ao ambiente'],
     ['ferramentas_auxilio', 'Ferramentas de auxílio'],
@@ -43,69 +153,114 @@ const categoryFields = {
     ['comportamento_sala', 'Comportamento em sala'],
   ],
 };
-const categoryLabels = {
+const categoryLabels: Record<string, string> = {
   CEGO: 'Cego',
   SURDO: 'Surdo',
   INTELECTUAL: 'Intelectual',
   AUTISMO: 'Autismo',
 };
 
-function authHeaders(extra = {}) {
-  return { ...extra, ...(token() ? { Authorization: `Bearer ${token()}` } : {}) };
+function getElement<T extends HTMLElement>(id: string): T | null {
+  return document.getElementById(id) as T | null;
 }
-async function api(path, options = {}) {
-  let response;
+
+function getValue(id: string): string {
+  const element = document.getElementById(id);
+  return element instanceof HTMLInputElement
+    || element instanceof HTMLSelectElement
+    || element instanceof HTMLTextAreaElement
+    ? element.value
+    : '';
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : 'Ocorreu um erro inesperado.';
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function authHeaders(extra: HeadersInit = {}): Headers {
+  const headers = new Headers(extra);
+  if (token()) headers.set('Authorization', `Bearer ${token()}`);
+  return headers;
+}
+async function api<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
+  const headers = new Headers(options.headers);
+  if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (token()) headers.set('Authorization', `Bearer ${token()}`);
+
+  let response: Response;
   try {
     response = await fetch(`${API}${path}`, {
       ...options,
-      headers: authHeaders({ ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...(options.headers || {}) }),
+      headers,
     });
   } catch {
     throw new Error('Não foi possível conectar ao servidor. Inicie o backend conforme o README_EXECUCAO.md.');
   }
-  const result = await response.json().catch(() => ({}));
+  const result: unknown = await response.json().catch(() => null);
   if (response.status === 401) {
     sessionStorage.removeItem('paee_token');
     sessionStorage.removeItem('paee_usuario');
     window.location.assign('/frontend/paginas/login/tela_login.html');
     throw new Error('Sessão encerrada. Entre novamente.');
   }
-  if (!response.ok) throw new Error(result.detail || result.message || `Erro HTTP ${response.status}`);
-  return result;
+  if (!response.ok) {
+    const detail = isRecord(result) && typeof result.detail === 'string' ? result.detail : null;
+    const message = isRecord(result) && typeof result.message === 'string' ? result.message : null;
+    throw new Error(detail || message || `Erro HTTP ${response.status}`);
+  }
+  return result as T;
 }
-function esc(value) {
+
+function esc(value: unknown): string {
   return String(value ?? '').replace(/[&<>"']/g, char => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  })[char]);
+  })[char] ?? char);
 }
-function dateText(value) {
+function dateText(value: string | null | undefined): string {
   if (!value) return '—';
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? esc(value) : parsed.toLocaleString('pt-BR');
 }
-function statusLabel(status) { return labels[status] || status || '—'; }
-function formMessage(form, text) {
+function statusLabel(status: string | null | undefined): string {
+  return status ? labels[status] || status : '—';
+}
+
+function formMessage(form: HTMLFormElement | null, text: string): void {
   const target = form?.querySelector('.message');
   if (target) target.textContent = text;
 }
-async function once(form, action) {
+async function once(form: HTMLFormElement, action: () => Promise<void>): Promise<void> {
   if (form.dataset.enviando === 'true' || !form.reportValidity()) return;
   form.dataset.enviando = 'true';
-  const buttons = [...form.querySelectorAll('button[type="submit"]')];
+  const buttons = [...form.querySelectorAll<HTMLButtonElement>('button[type="submit"]')];
   buttons.forEach(button => { button.disabled = true; });
   try { await action(); } finally {
     delete form.dataset.enviando;
     buttons.forEach(button => { button.disabled = false; });
   }
 }
-function can(role, roles) { return roles.includes(role); }
+function can(role: UserRole, roles: readonly UserRole[]): boolean {
+  return roles.includes(role);
+}
 
 const dateElement = document.getElementById('date');
 if (dateElement) dateElement.textContent = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full' }).format(new Date());
 
-function setupRoleUI(user) {
+function parseRoles(value: string | undefined): UserRole[] {
+  const validRoles: UserRole[] = ['ALUNO', 'ASSISTENTE', 'PROFESSOR', 'COORDENADOR'];
+  const validRoleSet = new Set<string>(validRoles);
+  return (value || '').split(',').filter((role): role is UserRole => validRoleSet.has(role));
+}
+
+function setupRoleUI(user: PaeeUser): boolean {
   const role = user.nivel_usuario;
-  const routeRoles = {
+  const routeRoles: Record<string, UserRole[]> = {
     'solicitacao_paee.html': ['ALUNO'],
     'lista_chamados.html': ['ALUNO', 'COORDENADOR'],
     'dashboard.html': ['COORDENADOR'],
@@ -116,11 +271,15 @@ function setupRoleUI(user) {
     'criar_relatorio.html': ['ASSISTENTE'],
     'usuarios.html': ['COORDENADOR'],
   };
-  const page = location.pathname.split('/').pop();
-  const navRoles = { ...routeRoles, 'feedback.html': ['ALUNO', 'COORDENADOR', 'ASSISTENTE', 'PROFESSOR'] };
-  document.querySelectorAll('a[href]').forEach(link => {
+  const page = window.location.pathname.split('/').pop() || '';
+  const navRoles: Record<string, UserRole[]> = {
+    ...routeRoles,
+    'feedback.html': ['ALUNO', 'COORDENADOR', 'ASSISTENTE', 'PROFESSOR'],
+  };
+  document.querySelectorAll<HTMLAnchorElement>('a[href]').forEach(link => {
     const target = link.getAttribute('href')?.split('/').pop();
-    if (navRoles[target]) link.hidden = !can(role, navRoles[target]);
+    const roles = target ? navRoles[target] : undefined;
+    if (roles) link.hidden = !can(role, roles);
   });
   if (role === 'COORDENADOR' && !document.querySelector('.side-links a[href="usuarios.html"]')) {
     const link = document.createElement('a');
@@ -128,13 +287,14 @@ function setupRoleUI(user) {
     link.textContent = 'Usuários e auditoria';
     document.querySelector('.side-links')?.appendChild(link);
   }
-  document.querySelectorAll('[data-role-only]').forEach(element => {
-    element.hidden = !can(role, element.dataset.roleOnly.split(','));
+  document.querySelectorAll<HTMLElement>('[data-role-only]').forEach(element => {
+    element.hidden = !can(role, parseRoles(element.dataset.roleOnly));
   });
-  document.querySelectorAll('[data-role-hide]').forEach(element => {
-    if (can(role, element.dataset.roleHide.split(','))) element.hidden = true;
+  document.querySelectorAll<HTMLElement>('[data-role-hide]').forEach(element => {
+    if (can(role, parseRoles(element.dataset.roleHide))) element.hidden = true;
   });
-  if (routeRoles[page] && !can(role, routeRoles[page])) {
+  const allowedRoles = routeRoles[page];
+  if (allowedRoles && !can(role, allowedRoles)) {
     document.querySelector('.content')?.replaceChildren(Object.assign(document.createElement('section'), {
       className: 'panel',
       textContent: 'Seu perfil não tem acesso a esta tela.',
@@ -143,9 +303,9 @@ function setupRoleUI(user) {
   }
   if (role === 'ALUNO') {
     const matricula = document.getElementById('matricula');
-    if (matricula) {
+    if (matricula instanceof HTMLInputElement || matricula instanceof HTMLSelectElement) {
       matricula.value = user.matricula || '';
-      matricula.readOnly = true;
+      if (matricula instanceof HTMLInputElement) matricula.readOnly = true;
     }
   }
   const footer = document.querySelector('.sidebar-footer');
@@ -160,7 +320,7 @@ function setupRoleUI(user) {
     logout.addEventListener('click', () => {
       sessionStorage.removeItem('paee_token');
       sessionStorage.removeItem('paee_usuario');
-      location.assign('/frontend/paginas/login/tela_login.html');
+      window.location.assign('/frontend/paginas/login/tela_login.html');
     });
     footer.appendChild(logout);
   }
@@ -169,17 +329,17 @@ function setupRoleUI(user) {
 
 async function iniciarSessao() {
   if (!token()) {
-    location.assign('/frontend/paginas/login/tela_login.html');
+    window.location.assign('/frontend/paginas/login/tela_login.html');
     return;
   }
   try {
-    currentUser = await api('/api/me');
+    currentUser = await api<PaeeUser>('/api/me');
     if (!setupRoleUI(currentUser)) return;
     initializePage();
     document.dispatchEvent(new Event('paee:session-ready'));
   } catch (error) {
     const content = document.querySelector('.content');
-    if (content) content.textContent = error.message;
+    if (content) content.textContent = errorMessage(error);
   }
 }
 
@@ -198,80 +358,82 @@ function initializePage() {
   loadForms();
   loadTickets();
   loadUsers();
-  if (currentUser.nivel_usuario === 'COORDENADOR') loadAudit();
-  if (currentUser.nivel_usuario === 'COORDENADOR') loadFeedback();
+  if (currentUser?.nivel_usuario === 'COORDENADOR') loadAudit();
+  if (currentUser?.nivel_usuario === 'COORDENADOR') loadFeedback();
 }
 
 function setupRequestForm() {
-  const form = document.getElementById('solicitacaoForm');
-  form?.addEventListener('submit', event => {
+  const form = getElement<HTMLFormElement>('solicitacaoForm');
+  if (!form) return;
+  form.addEventListener('submit', event => {
     event.preventDefault();
     void once(form, async () => {
       try {
-        const data = await api('/api/solicitacoes', {
+        const data = await api<{ id_solicitacao: number; status: string }>('/api/solicitacoes', {
           method: 'POST',
           body: JSON.stringify({
-            motivo: document.getElementById('motivo').value.trim(),
+            motivo: getValue('motivo').trim(),
           }),
         });
         formMessage(form, `Chamado #${data.id_solicitacao} criado. Status: ${statusLabel(data.status)}.`);
         form.reset();
-        if (currentUser?.matricula) document.getElementById('matricula').value = currentUser.matricula;
+        const matricula = getElement<HTMLInputElement>('matricula');
+        if (currentUser?.matricula && matricula) matricula.value = currentUser.matricula;
         await loadTickets();
         await window.carregarResumoVisual?.();
-      } catch (error) { formMessage(form, error.message); }
+      } catch (error) { formMessage(form, errorMessage(error)); }
     });
   });
 }
 
 function setupDesignations() {
-  const form = document.getElementById('designacaoForm');
-  form?.addEventListener('submit', event => {
+  const form = getElement<HTMLFormElement>('designacaoForm');
+  if (!form) return;
+  form.addEventListener('submit', event => {
     event.preventDefault();
     void once(form, async () => {
-      const read = id => document.getElementById(id)?.value;
       try {
         await api('/api/designacoes', {
           method: 'POST',
           body: JSON.stringify({
-            matricula: read('matricula'),
-            id_assistente: Number(read('assistente') || read('id_assistente')),
-            data_inicio: read('inicio') || read('data_inicio'),
-            data_fim: read('fim') || read('data_fim') || null,
+            matricula: getValue('matricula'),
+            id_assistente: Number(getValue('assistente') || getValue('id_assistente')),
+            data_inicio: getValue('inicio') || getValue('data_inicio'),
+            data_fim: getValue('fim') || getValue('data_fim') || null,
           }),
         });
         formMessage(form, 'Designação registrada.');
         form.reset();
         await loadDesignations();
-      } catch (error) { formMessage(form, error.message); }
+      } catch (error) { formMessage(form, errorMessage(error)); }
     });
   });
 }
 async function loadDesignations() {
-  const out = document.getElementById('designacoesResultado');
+  const out = getElement<HTMLElement>('designacoesResultado');
   if (!out) return;
   try {
-    const rows = await api('/api/designacoes');
+    const rows = await api<Designation[]>('/api/designacoes');
     out.innerHTML = rows.length
       ? `<div class="table-wrap"><table><thead><tr><th>ID</th><th>Matrícula</th><th>Assistente</th><th>Início</th><th>Fim</th></tr></thead><tbody>${rows.map(row => `<tr><td>${row.id_designacao}</td><td>${esc(row.matricula)}</td><td>${esc(row.id_assistente)}</td><td>${esc(row.data_inicio)}</td><td>${esc(row.data_fim || 'Em andamento')}</td></tr>`).join('')}</tbody></table></div>`
       : '<p class="muted">Nenhuma designação registrada.</p>';
-  } catch (error) { out.textContent = error.message; }
+  } catch (error) { out.textContent = errorMessage(error); }
 }
 
 function renderCategoryFields() {
-  const category = document.getElementById('matricula')?.selectedOptions[0]?.dataset.category;
-  const container = document.getElementById('camposEspecificos');
+  const category = getElement<HTMLSelectElement>('matricula')?.selectedOptions[0]?.dataset.category;
+  const container = getElement<HTMLElement>('camposEspecificos');
   if (!container) return;
-  const fields = categoryFields[category] || [];
+  const fields = categoryFields[category || ''] || [];
   container.innerHTML = fields.map(([name, label]) => (
     `<fieldset class="field"><legend>${esc(label)}</legend><span id="nota-label-${name}" class="evaluation-prompt">Avaliação obrigatória — selecione uma nota de 1 a 5</span><div class="evaluation-options" role="radiogroup" aria-labelledby="nota-label-${name}">${[1, 2, 3, 4, 5].map(score => `<label for="nota-${name}-${score}"><input id="nota-${name}-${score}" name="nota-${name}" type="radio" value="${score}" data-evaluation-score="${name}" required><span>${score}</span></label>`).join('')}</div><label for="comentario-${name}">Comentário (opcional)</label><textarea id="comentario-${name}" data-evaluation-comment="${name}" maxlength="2000"></textarea></fieldset>`
   )).join('');
 }
 async function loadDesignatedReportStudents() {
-  const select = document.getElementById('matricula');
+  const select = getElement<HTMLSelectElement>('matricula');
   if (!select) return;
   try {
-    const students = await api('/api/alunos-designados');
+    const students = await api<Student[]>('/api/alunos-designados');
     select.replaceChildren(new Option('Selecione o aluno', ''));
     students.forEach(student => {
       const option = new Option(`${student.matricula} — ${student.nome}`, student.matricula);
@@ -282,18 +444,18 @@ async function loadDesignatedReportStudents() {
     select.dispatchEvent(new Event('change'));
   } catch (error) {
     select.replaceChildren(new Option('Não foi possível carregar os alunos', ''));
-    formMessage(document.getElementById('relatorioForm'), error.message);
+    formMessage(getElement<HTMLFormElement>('relatorioForm'), errorMessage(error));
   }
 }
 function setupReports() {
-  const studentSelect = document.getElementById('matricula');
-  const reportDate = document.getElementById('dataRelatorio');
+  const studentSelect = getElement<HTMLSelectElement>('matricula');
+  const reportDate = getElement<HTMLInputElement>('dataRelatorio');
   const now = new Date();
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   if (reportDate && !reportDate.value) reportDate.value = today;
   studentSelect?.addEventListener('change', () => {
     const category = studentSelect.selectedOptions[0]?.dataset.category || '';
-    const categoryField = document.getElementById('categoriaDeficienciaRelatorio');
+    const categoryField = getElement<HTMLInputElement | HTMLSelectElement>('categoriaDeficienciaRelatorio');
     if (categoryField) {
       categoryField.value = !studentSelect.value
         ? 'Selecione um aluno'
@@ -302,37 +464,38 @@ function setupReports() {
     renderCategoryFields();
   });
   void loadDesignatedReportStudents();
-  const form = document.getElementById('relatorioForm');
+  const form = getElement<HTMLFormElement>('relatorioForm');
   form?.addEventListener('submit', event => {
     event.preventDefault();
     void once(form, async () => {
-      const get = id => document.getElementById(id)?.value.trim() || '';
-      const start = get('inicio');
-      const end = get('fim');
+        const read = (id: string) => getValue(id).trim();
+        const start = read('inicio');
+        const end = read('fim');
       if (end < start) { formMessage(form, 'A data final não pode ser anterior à inicial.'); return; }
-      const evaluations = {};
-      document.querySelectorAll('[data-evaluation-score]:checked').forEach(field => {
+        const evaluations: Record<string, Evaluation> = {};
+        document.querySelectorAll<HTMLInputElement>('[data-evaluation-score]:checked').forEach(field => {
         const key = field.dataset.evaluationScore;
+          if (!key) return;
         evaluations[key] = {
           nota: Number(field.value),
-          comentario: document.querySelector(`[data-evaluation-comment="${key}"]`)?.value.trim() || '',
+            comentario: getElement<HTMLTextAreaElement>(`comentario-${key}`)?.value.trim() || '',
         };
       });
-      const description = `${get('titulo')} (${get('tipo')})\nPeríodo: ${start} a ${end}\n${get('descricao')}`;
+        const description = `${read('titulo')} (${read('tipo')})\nPeríodo: ${start} a ${end}\n${read('descricao')}`;
       try {
-        const saved = await api('/api/relatorios', {
+          const saved = await api<Report>('/api/relatorios', {
           method: 'POST',
           body: JSON.stringify({
-            id_aluno: get('matricula'),
-            data_relatorio: get('dataRelatorio'),
-            materia: get('materia'),
+              id_aluno: read('matricula'),
+              data_relatorio: read('dataRelatorio'),
+              materia: read('materia'),
             data_inicio: start,
             data_fim: end,
             descricao: description,
-            observacao: get('descricao'),
-            titulo: get('titulo'),
-            tipo: get('tipo'),
-            situacao: get('situacao'),
+              observacao: read('descricao'),
+              titulo: read('titulo'),
+              tipo: read('tipo'),
+              situacao: read('situacao'),
             avaliacoes: evaluations,
           }),
         });
@@ -341,18 +504,19 @@ function setupReports() {
         if (reportDate) reportDate.value = today;
         studentSelect?.dispatchEvent(new Event('change'));
         await loadReports();
-      } catch (error) { formMessage(form, error.message); }
+      } catch (error) { formMessage(form, errorMessage(error)); }
     });
   });
-  document.getElementById('exportarRelatorios')?.addEventListener('click', exportReports);
-  document.getElementById('relatoriosResultado')?.addEventListener('click', event => {
-    const button = event.target.closest('.ver-relatorio');
+  getElement<HTMLButtonElement>('exportarRelatorios')?.addEventListener('click', exportReports);
+  getElement<HTMLElement>('relatoriosResultado')?.addEventListener('click', event => {
+    if (!(event.target instanceof Element)) return;
+    const button = event.target.closest<HTMLButtonElement>('.ver-relatorio');
     if (!button) return;
     const report = cachedReports.find(row => String(row.id_relatorio) === button.dataset.id);
-    const panel = document.getElementById('detalhesRelatorio');
-    const content = document.getElementById('detalhesRelatorioConteudo');
+    const panel = getElement<HTMLElement>('detalhesRelatorio');
+    const content = getElement<HTMLElement>('detalhesRelatorioConteudo');
     if (!report || !panel || !content) return;
-    const aspects = categoryFields[report.categoria_deficiencia] || [];
+    const aspects = categoryFields[report.categoria_deficiencia || ''] || [];
     const evaluations = aspects.map(([key, label]) => {
       const value = report.avaliacoes?.[key] || {};
       return `<dt>${esc(label)}</dt><dd>Nota: ${esc(value.nota ?? '—')} · Comentário: ${esc(value.comentario || '—')}</dd>`;
@@ -360,23 +524,23 @@ function setupReports() {
     content.innerHTML = `<dl class="detail-list"><dt>Aluno</dt><dd>${esc(report.id_aluno)}</dd><dt>Categoria</dt><dd>${esc(categoryLabels[report.categoria_deficiencia] || report.categoria_deficiencia)}</dd><dt>Matéria</dt><dd>${esc(report.materia || '—')}</dd><dt>Data do relatório</dt><dd>${esc(report.data_relatorio || '—')}</dd><dt>Período</dt><dd>${esc(report.data_inicio || '—')} a ${esc(report.data_fim || '—')}</dd>${evaluations}<dt>Descrição</dt><dd>${esc(report.descricao || '—')}</dd></dl>`;
     panel.hidden = false;
   });
-  document.getElementById('fecharDetalhesRelatorio')?.addEventListener('click', () => {
-    const panel = document.getElementById('detalhesRelatorio');
+  getElement<HTMLButtonElement>('fecharDetalhesRelatorio')?.addEventListener('click', () => {
+    const panel = getElement<HTMLElement>('detalhesRelatorio');
     if (panel) panel.hidden = true;
   });
-  document.getElementById('imprimirRelatorio')?.addEventListener('click', () => window.print());
+  getElement<HTMLButtonElement>('imprimirRelatorio')?.addEventListener('click', () => window.print());
 }
 function setupStudentStatistics() {
-  const form = document.getElementById('estatisticasBusca');
-  const search = document.getElementById('buscarAluno');
-  const select = document.getElementById('alunoSelecionado');
-  const subject = document.getElementById('materiaEstatisticas');
-  const chart = document.getElementById('estatisticasMensais');
-  const title = document.getElementById('alunoEstatisticasTitulo');
-  const message = document.getElementById('estatisticasMensagem');
-  if (!form || !search || !select || !chart) return;
+  const form = getElement<HTMLFormElement>('estatisticasBusca');
+  const search = getElement<HTMLInputElement>('buscarAluno');
+  const select = getElement<HTMLSelectElement>('alunoSelecionado');
+  const subject = getElement<HTMLSelectElement>('materiaEstatisticas');
+  const chart = getElement<HTMLElement>('estatisticasMensais');
+  const title = getElement<HTMLElement>('alunoEstatisticasTitulo');
+  const message = getElement<HTMLElement>('estatisticasMensagem');
+  if (!form || !search || !select || !subject || !chart) return;
 
-  let students = [];
+  let students: Student[] = [];
   const refreshOptions = () => {
     const filter = search.value.trim().toLocaleLowerCase('pt-BR');
     const current = select.value;
@@ -389,7 +553,7 @@ function setupStudentStatistics() {
     });
     if (filtered.some(student => String(student.matricula) === current)) select.value = current;
   };
-  const renderStats = data => {
+  const renderStats = (data: StudentStatistics) => {
     const months = data.estatisticas_mensais || [];
     chart.innerHTML = months.length
       ? months.map(month => {
@@ -401,9 +565,9 @@ function setupStudentStatistics() {
         return `<div class="bar-group" aria-label="${esc(month.mes)}: média ${month.media.toFixed(2)} de 5"><strong>${month.media.toFixed(2)}</strong><div class="bar" style="height:${height}px"></div><span>${esc(month.mes)}</span><small>${month.quantidade_relatorios} relatório(s)${aspects ? `<br>${aspects}` : ''}</small></div>`;
       }).join('')
       : '<p class="muted">Não há avaliações para o aluno e matéria selecionados.</p>';
-    if (title) title.textContent = `${data.aluno.nome} — ${categoryLabels[data.aluno.categoria_deficiencia] || 'categoria não informada'}`;
+    if (title) title.textContent = `${data.aluno.nome} — ${categoryLabels[data.aluno.categoria_deficiencia || ''] || 'categoria não informada'}`;
   };
-  const loadStudentStatistics = async (matricula, selectedSubject = '') => {
+  const loadStudentStatistics = async (matricula: string, selectedSubject = '') => {
     if (!matricula) {
       if (message) message.textContent = 'Selecione um aluno.';
       return;
@@ -411,10 +575,10 @@ function setupStudentStatistics() {
     if (message) message.textContent = 'Carregando avaliações...';
     chart.textContent = 'Carregando avaliações...';
     try {
-      const base = await api(`/api/alunos/${encodeURIComponent(matricula)}/estatisticas`);
+      const base = await api<StudentStatistics>(`/api/alunos/${encodeURIComponent(matricula)}/estatisticas`);
       const filter = selectedSubject || '';
       const data = filter
-        ? await api(`/api/alunos/${encodeURIComponent(matricula)}/estatisticas?materia=${encodeURIComponent(filter)}`)
+        ? await api<StudentStatistics>(`/api/alunos/${encodeURIComponent(matricula)}/estatisticas?materia=${encodeURIComponent(filter)}`)
         : base;
       const previous = subject.value;
       subject.replaceChildren(new Option('Todas as matérias', ''));
@@ -423,8 +587,8 @@ function setupStudentStatistics() {
       renderStats(data);
       if (message) message.textContent = '';
     } catch (error) {
-      chart.textContent = error.message;
-      if (message) message.textContent = error.message;
+      chart.textContent = errorMessage(error);
+      if (message) message.textContent = errorMessage(error);
     }
   };
 
@@ -436,10 +600,10 @@ function setupStudentStatistics() {
   subject.addEventListener('change', () => {
     if (select.value) void loadStudentStatistics(select.value, subject.value);
   });
-  api('/api/alunos').then(rows => {
+  api<Student[]>('/api/alunos').then(rows => {
     students = rows;
     refreshOptions();
-    const matricula = new URLSearchParams(location.search).get('matricula') || '';
+    const matricula = new URLSearchParams(window.location.search).get('matricula') || '';
     if (matricula) {
       search.value = matricula;
       refreshOptions();
@@ -447,83 +611,94 @@ function setupStudentStatistics() {
       void loadStudentStatistics(matricula);
     }
   }).catch(error => {
-    if (message) message.textContent = error.message;
+    if (message) message.textContent = errorMessage(error);
   });
 }
 async function loadReports() {
-  const out = document.getElementById('relatoriosResultado');
+  const out = getElement<HTMLElement>('relatoriosResultado');
   if (!out) return;
   try {
-    cachedReports = await api('/api/relatorios');
+    cachedReports = await api<Report[]>('/api/relatorios');
     out.innerHTML = cachedReports.length
       ? `<div class="table-wrap"><table><thead><tr><th>ID</th><th>Matrícula</th><th>Categoria</th><th>Matéria</th><th>Data</th><th>Título</th><th>Período</th><th>Ações</th></tr></thead><tbody>${cachedReports.map(row => `<tr><td>#${row.id_relatorio}</td><td>${esc(row.id_aluno)}</td><td>${esc(categoryLabels[row.categoria_deficiencia] || row.categoria_deficiencia)}</td><td>${esc(row.materia || '—')}</td><td>${esc(row.data_relatorio || '—')}</td><td>${esc(row.titulo || 'Relatório PAEE')}</td><td>${esc(row.data_inicio)} a ${esc(row.data_fim)}</td><td><button type="button" class="btn secondary ver-relatorio" data-id="${row.id_relatorio}">Detalhes</button></td></tr>`).join('')}</tbody></table></div>`
       : '<p class="muted">Nenhum relatório salvo.</p>';
-  } catch (error) { out.textContent = error.message; }
+  } catch (error) { out.textContent = errorMessage(error); }
 }
 function setupFeedback() {
-  const form = document.getElementById('feedbackForm');
+  const form = getElement<HTMLFormElement>('feedbackForm');
   if (currentUser?.nivel_usuario === 'COORDENADOR') return;
   form?.addEventListener('submit', event => {
     event.preventDefault();
     void once(form, async () => {
-      const read = id => document.getElementById(id)?.value || '';
       try {
         await api('/api/feedback', {
           method: 'POST',
-          body: JSON.stringify({ assunto: read('assunto'), avaliacao: Number(read('avaliacao')), comentario: read('comentario') }),
+          body: JSON.stringify({ assunto: getValue('assunto'), avaliacao: Number(getValue('avaliacao')), comentario: getValue('comentario') }),
         });
         formMessage(form, 'Feedback registrado. Obrigado!');
         form.reset();
-      } catch (error) { formMessage(form, error.message); }
+      } catch (error) { formMessage(form, errorMessage(error)); }
     });
   });
 }
+export function togglePasswordVisibility(): void {
+  const password = getElement<HTMLInputElement>('password');
+  const icon = getElement<HTMLElement>('passwordEyeIcon');
+  const button = getElement<HTMLButtonElement>('togglePasswordBtn');
+  if (!password || !icon || !button) return;
+  const visible = password.type === 'password';
+  password.type = visible ? 'text' : 'password';
+  icon.classList.toggle('fa-eye', !visible);
+  icon.classList.toggle('fa-eye-slash', visible);
+  button.setAttribute('aria-label', visible ? 'Ocultar senha' : 'Mostrar senha');
+}
+
 async function loadFeedback() {
-  const out = document.getElementById('feedbacksResultado');
+  const out = getElement<HTMLElement>('feedbacksResultado');
   if (!out) return;
   try {
-    const rows = await api('/api/feedback');
+    const rows = await api<FeedbackRow[]>('/api/feedback');
     out.innerHTML = rows.length
       ? `<div class="table-wrap"><table><thead><tr><th>Data</th><th>Usuário</th><th>Assunto</th><th>Avaliação</th><th>Comentário</th></tr></thead><tbody>${rows.map(row => `<tr><td>${dateText(row.criado_em)}</td><td>${esc(row.nome || row.email)}</td><td>${esc(row.assunto)}</td><td>${esc(row.avaliacao)}</td><td>${esc(row.comentario)}</td></tr>`).join('')}</tbody></table></div>`
       : '<p class="muted">Nenhum feedback recebido.</p>';
-  } catch (error) { out.textContent = error.message; }
+  } catch (error) { out.textContent = errorMessage(error); }
 }
 
 function setupFormsAndSignatures() {
-  const signatureForm = document.getElementById('assinaturaForm');
+  const signatureForm = getElement<HTMLFormElement>('assinaturaForm');
   signatureForm?.addEventListener('submit', event => {
     event.preventDefault();
     void once(signatureForm, async () => {
-      const id = document.getElementById('formulario')?.value;
+      const id = getValue('formulario');
       try {
         await api(`/api/formularios/${id}/assinar`, { method: 'POST' });
-        formMessage(signatureForm, `Assinatura de ${currentUser.nivel_usuario} registrada.`);
+        formMessage(signatureForm, `Assinatura de ${currentUser?.nivel_usuario || 'perfil autenticado'} registrada.`);
         await loadForms();
-      } catch (error) { formMessage(signatureForm, error.message); }
+      } catch (error) { formMessage(signatureForm, errorMessage(error)); }
     });
   });
-  const sectionForm = document.getElementById('secaoForm');
+  const sectionForm = getElement<HTMLFormElement>('secaoForm');
   sectionForm?.addEventListener('submit', event => {
     event.preventDefault();
     void once(sectionForm, async () => {
-      const id = document.getElementById('secaoFormularioId').value;
-      const name = document.getElementById('nomeSecao').value.trim();
-      const content = document.getElementById('conteudoSecao').value.trim();
+      const id = getValue('secaoFormularioId');
+      const name = getValue('nomeSecao').trim();
+      const content = getValue('conteudoSecao').trim();
       try {
         await api(`/api/formularios/${id}/secoes/${encodeURIComponent(name)}`, {
           method: 'PUT', body: JSON.stringify({ conteudo: content }),
         });
         formMessage(sectionForm, 'Seção salva.');
         await loadForms();
-      } catch (error) { formMessage(sectionForm, error.message); }
+      } catch (error) { formMessage(sectionForm, errorMessage(error)); }
     });
   });
-  const upload = document.getElementById('anexoForm');
+  const upload = getElement<HTMLFormElement>('anexoForm');
   upload?.addEventListener('submit', event => {
     event.preventDefault();
     void once(upload, async () => {
-      const id = document.getElementById('anexoFormularioId').value;
-      const file = document.getElementById('arquivoPdf').files[0];
+      const id = getValue('anexoFormularioId');
+      const file = getElement<HTMLInputElement>('arquivoPdf')?.files?.[0];
       if (!file) { formMessage(upload, 'Selecione um PDF.'); return; }
       if (file.size > 10 * 1024 * 1024) { formMessage(upload, 'O arquivo deve ter no máximo 10 MB.'); return; }
       const body = new FormData();
@@ -532,12 +707,12 @@ function setupFormsAndSignatures() {
         await api(`/api/formularios/${id}/anexo`, { method: 'POST', body });
         formMessage(upload, 'Anexo substituído. O arquivo fica em armazenamento privado.');
         await loadForms();
-      } catch (error) { formMessage(upload, error.message); }
+      } catch (error) { formMessage(upload, errorMessage(error)); }
     });
   });
-  document.getElementById('baixarAnexo')?.addEventListener('click', async () => {
-    const id = document.getElementById('formulario')?.value;
-    const output = document.getElementById('aprovacaoMensagem');
+  getElement<HTMLButtonElement>('baixarAnexo')?.addEventListener('click', async () => {
+    const id = getValue('formulario');
+    const output = getElement<HTMLElement>('aprovacaoMensagem');
     try {
       const response = await fetch(`${API}/api/formularios/${id}/anexo`, { headers: authHeaders() });
       if (!response.ok) throw new Error('Não foi possível baixar o anexo autorizado.');
@@ -548,43 +723,55 @@ function setupFormsAndSignatures() {
       link.download = 'anexo-paee.pdf';
       link.click();
       URL.revokeObjectURL(url);
-    } catch (error) { if (output) output.textContent = error.message; }
+    } catch (error) { if (output) output.textContent = errorMessage(error); }
   });
-  document.getElementById('aprovarFormulario')?.addEventListener('click', async event => {
-    const button = event.currentTarget;
-    const id = document.getElementById('formulario')?.value;
-    const output = document.getElementById('aprovacaoMensagem');
-    button.disabled = true;
+  const approvalButton = getElement<HTMLButtonElement>('aprovarFormulario');
+  approvalButton?.addEventListener('click', async () => {
+    const id = getValue('formulario');
+    const output = getElement<HTMLElement>('aprovacaoMensagem');
+    if (!id) {
+      if (output) output.textContent = 'Selecione um formulário.';
+      return;
+    }
+    approvalButton.disabled = true;
     try {
       await api(`/api/formularios/${id}/aprovar`, { method: 'POST' });
       if (output) output.textContent = 'Formulário aprovado.';
       await loadForms();
-    } catch (error) { if (output) output.textContent = error.message; }
-    finally { button.disabled = false; }
+    } catch (error) { if (output) output.textContent = errorMessage(error); }
+    finally { approvalButton.disabled = false; }
   });
-  document.getElementById('formulariosResultado')?.addEventListener('click', event => {
-    const button = event.target.closest('.escolher-formulario');
+  getElement<HTMLElement>('formulariosResultado')?.addEventListener('click', event => {
+    if (!(event.target instanceof Element)) return;
+    const button = event.target.closest<HTMLButtonElement>('.escolher-formulario');
     if (!button) return;
-    const input = document.getElementById('formulario');
-    const sectionInput = document.getElementById('secaoFormularioId');
-    const uploadInput = document.getElementById('anexoFormularioId');
-    if (input) input.value = button.dataset.id;
-    if (sectionInput) sectionInput.value = button.dataset.id;
-    if (uploadInput) uploadInput.value = button.dataset.id;
+    const id = button.dataset.id;
+    if (!id) return;
+    const input = getElement<HTMLInputElement>('formulario');
+    const sectionInput = getElement<HTMLInputElement>('secaoFormularioId');
+    const uploadInput = getElement<HTMLInputElement>('anexoFormularioId');
+    if (input) input.value = id;
+    if (sectionInput) sectionInput.value = id;
+    if (uploadInput) uploadInput.value = id;
   });
 }
 async function loadForms() {
-  const out = document.getElementById('formulariosResultado');
+  const out = getElement<HTMLElement>('formulariosResultado');
   if (!out) return;
   try {
-    const rows = await api('/api/formularios');
+    const rows = await api<FormSummary[]>('/api/formularios');
     out.innerHTML = rows.length
       ? `<div class="table-wrap"><table><thead><tr><th>ID</th><th>Solicitação</th><th>Status</th><th>Seções</th><th>Assinaturas</th><th>Ação</th></tr></thead><tbody>${rows.map(form => `<tr><td>#${form.id_formulario}</td><td>#${form.id_solicitacao}</td><td>${esc(statusLabel(form.status))}</td><td>${Object.keys(form.secoes || {}).length}</td><td>${(form.assinaturas || []).length}</td><td><button type="button" class="btn secondary escolher-formulario" data-id="${form.id_formulario}">Selecionar</button>${form.anexo ? ` <button type="button" class="btn secondary baixar-formulario-anexo" data-id="${form.id_formulario}">Baixar PDF</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
       : '<p class="muted">Nenhum formulário disponível para seu perfil.</p>';
-    out.querySelectorAll('.baixar-formulario-anexo').forEach(button => button.addEventListener('click', () => downloadAttachment(button.dataset.id)));
-  } catch (error) { out.textContent = error.message; }
+    out.querySelectorAll<HTMLButtonElement>('.baixar-formulario-anexo').forEach(button => {
+      button.addEventListener('click', () => {
+        const id = button.dataset.id;
+        if (id) void downloadAttachment(id);
+      });
+    });
+  } catch (error) { out.textContent = errorMessage(error); }
 }
-async function downloadAttachment(id) {
+async function downloadAttachment(id: string): Promise<void> {
   try {
     const response = await fetch(`${API}/api/formularios/${id}/anexo`, { headers: authHeaders() });
     if (!response.ok) throw new Error('Download não autorizado ou anexo ausente.');
@@ -596,79 +783,83 @@ async function downloadAttachment(id) {
     a.click();
     URL.revokeObjectURL(url);
   } catch (error) {
-    const message = document.getElementById('aprovacaoMensagem');
-    if (message) message.textContent = error.message;
+    const message = getElement<HTMLElement>('aprovacaoMensagem');
+    if (message) message.textContent = errorMessage(error);
   }
 }
 
 function setupHistory() {
-  document.getElementById('buscarHistorico')?.addEventListener('click', () => loadHistory(
-    document.getElementById('matriculaHistorico')?.value,
-  ));
+  getElement<HTMLButtonElement>('buscarHistorico')?.addEventListener('click', () => {
+    void loadHistory(getValue('matriculaHistorico'));
+  });
 }
-async function loadHistory(matricula) {
-  const out = document.getElementById('historicoResultado');
+async function loadHistory(matricula: string): Promise<void> {
+  const out = getElement<HTMLElement>('historicoResultado');
   if (!out) return;
   try {
-    const rows = await api(`/api/historico/${encodeURIComponent(matricula || '')}`);
+    const rows = await api<Solicitation[]>(`/api/historico/${encodeURIComponent(matricula)}`);
     out.innerHTML = rows.length
       ? `<div class="table-wrap"><table><thead><tr><th>ID</th><th>Motivo</th><th>Status</th><th>Criação</th><th>Atualização</th></tr></thead><tbody>${rows.map(row => `<tr><td>#${row.id_solicitacao}</td><td>${esc(row.motivo)}</td><td>${esc(statusLabel(row.status))}</td><td>${dateText(row.criado_em)}</td><td>${dateText(row.atualizado_em)}</td></tr>`).join('')}</tbody></table></div>`
       : '<p class="muted">Nenhuma solicitação encontrada.</p>';
-  } catch (error) { out.textContent = error.message; }
+  } catch (error) { out.textContent = errorMessage(error); }
 }
 
 function setupTickets() {
-  const search = document.getElementById('search');
-  const filter = document.getElementById('filter');
-  search?.addEventListener('input', filterTickets);
-  filter?.addEventListener('change', filterTickets);
-  document.getElementById('tickets')?.addEventListener('click', async event => {
-    const button = event.target.closest('.details-ticket');
+  getElement<HTMLInputElement>('search')?.addEventListener('input', filterTickets);
+  getElement<HTMLSelectElement>('filter')?.addEventListener('change', filterTickets);
+  getElement<HTMLElement>('tickets')?.addEventListener('click', async event => {
+    if (!(event.target instanceof Element)) return;
+    const button = event.target.closest<HTMLButtonElement>('.details-ticket');
     if (!button) return;
-    const panel = document.getElementById('detalhesChamado');
-    const out = document.getElementById('detalhesChamadoConteudo');
+    const panel = getElement<HTMLElement>('detalhesChamado');
+    const out = getElement<HTMLElement>('detalhesChamadoConteudo');
+    const id = button.dataset.id;
+    if (!panel || !out || !id) return;
     try {
-      const row = await api(`/api/solicitacoes/${button.dataset.id}`);
+      const row = await api<Solicitation & { formulario?: { id_formulario: number } }>(`/api/solicitacoes/${id}`);
       out.innerHTML = `<dl class="detail-list"><dt>Chamado</dt><dd>#${row.id_solicitacao}</dd><dt>Matrícula</dt><dd>${esc(row.matricula)}</dd><dt>Motivo</dt><dd>${esc(row.motivo)}</dd><dt>Status</dt><dd>${esc(statusLabel(row.status))}</dd><dt>Categoria</dt><dd>${esc(row.categoria_deficiencia || '—')}</dd><dt>Criado em</dt><dd>${dateText(row.criado_em)}</dd><dt>Formulário</dt><dd>${row.formulario?.id_formulario || '—'}</dd></dl>`;
       panel.hidden = false;
-    } catch (error) { out.textContent = error.message; panel.hidden = false; }
+    } catch (error) { out.textContent = errorMessage(error); panel.hidden = false; }
   });
-  document.getElementById('tickets')?.addEventListener('change', async event => {
-    const select = event.target.closest('.status-ticket');
+  getElement<HTMLElement>('tickets')?.addEventListener('change', async event => {
+    if (!(event.target instanceof Element)) return;
+    const select = event.target.closest<HTMLSelectElement>('.status-ticket');
     if (!select || !select.value) return;
+    const id = select.dataset.id;
+    if (!id) return;
     try {
-      await api(`/api/solicitacoes/${select.dataset.id}/status`, {
+      await api(`/api/solicitacoes/${id}/status`, {
         method: 'PATCH', body: JSON.stringify({ status: select.value }),
       });
       await loadTickets();
       await window.carregarResumoVisual?.();
     } catch (error) {
-      const message = document.getElementById('statusMessageTickets');
-      if (message) message.textContent = error.message;
+      const message = getElement<HTMLElement>('statusMessageTickets');
+      if (message) message.textContent = errorMessage(error);
       await loadTickets();
     }
   });
-  document.getElementById('fecharDetalhesChamado')?.addEventListener('click', () => {
-    const panel = document.getElementById('detalhesChamado');
+  getElement<HTMLButtonElement>('fecharDetalhesChamado')?.addEventListener('click', () => {
+    const panel = getElement<HTMLElement>('detalhesChamado');
     if (panel) panel.hidden = true;
   });
 }
 function filterTickets() {
-  const query = document.getElementById('search')?.value.toLowerCase() || '';
-  const status = document.getElementById('filter')?.value || '';
-  document.querySelectorAll('#ticketsBody tr[data-row-id]').forEach(row => {
-    const matchSearch = row.textContent.toLowerCase().includes(query);
+  const query = getValue('search').toLowerCase();
+  const status = getValue('filter');
+  document.querySelectorAll<HTMLTableRowElement>('#ticketsBody tr[data-row-id]').forEach(row => {
+    const matchSearch = (row.textContent || '').toLowerCase().includes(query);
     const matchStatus = !status || row.dataset.status === status;
     row.hidden = !(matchSearch && matchStatus);
   });
 }
 async function loadTickets() {
-  const tbody = document.getElementById('ticketsBody');
+  const tbody = getElement<HTMLTableSectionElement>('ticketsBody');
   if (!tbody) return;
   try {
-    const rows = await api('/api/solicitacoes');
+    const rows = await api<Solicitation[]>('/api/solicitacoes');
     const metrics = document.querySelectorAll('.cards .metric strong');
-    const count = status => rows.filter(row => row.status === status).length;
+    const count = (status: string) => rows.filter(row => row.status === status).length;
     [rows.length, count('ABERTA'), rows.filter(row => ['EM_ANALISE', 'EM_PREENCHIMENTO', 'AGUARDANDO_ASSINATURAS', 'APROVADA'].includes(row.status)).length, count('CONCLUIDA')].forEach((value, index) => {
       if (metrics[index]) metrics[index].textContent = String(value);
     });
@@ -677,17 +868,17 @@ async function loadTickets() {
       : '<tr><td colspan="6">Nenhuma solicitação disponível.</td></tr>';
     filterTickets();
   } catch (error) {
-    tbody.innerHTML = `<tr><td colspan="6">${esc(error.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6">${esc(errorMessage(error))}</td></tr>`;
   }
 }
 
 function setupUsers() {
-  const createForm = document.getElementById('usuarioForm');
-  const setStudentRequirements = (roleId, matriculaId, disabilityId, disabilityFieldId) => {
-    const role = document.getElementById(roleId);
-    const matricula = document.getElementById(matriculaId);
-    const disability = document.getElementById(disabilityId);
-    const disabilityField = document.getElementById(disabilityFieldId);
+  const createForm = getElement<HTMLFormElement>('usuarioForm');
+  const setStudentRequirements = (roleId: string, matriculaId: string, disabilityId: string, disabilityFieldId: string) => {
+    const role = getElement<HTMLSelectElement>(roleId);
+    const matricula = getElement<HTMLInputElement>(matriculaId);
+    const disability = getElement<HTMLSelectElement>(disabilityId);
+    const disabilityField = getElement<HTMLElement>(disabilityFieldId);
     if (!role || !matricula || !disability || !disabilityField) return;
     const update = () => {
       const isStudent = role.value === 'ALUNO';
@@ -710,95 +901,110 @@ function setupUsers() {
         createForm.reset();
         await loadUsers();
         await loadAudit();
-      } catch (error) { formMessage(createForm, error.message); }
+      } catch (error) { formMessage(createForm, errorMessage(error)); }
     });
   });
-  document.getElementById('usuariosResultado')?.addEventListener('click', async event => {
-    const select = event.target.closest('.editar-usuario');
-    const toggle = event.target.closest('.alternar-usuario');
-    if (select) {
-      const user = JSON.parse(decodeURIComponent(select.dataset.user));
-      document.getElementById('editarUsuarioId').value = user.id_usuario;
-      document.getElementById('editarNome').value = user.nome || '';
-      document.getElementById('editarEmail').value = user.email || '';
-      document.getElementById('editarPapel').value = user.nivel_usuario || '';
-      document.getElementById('editarMatricula').value = user.matricula || '';
-      document.getElementById('editarMatricula').required = user.nivel_usuario === 'ALUNO';
-      document.getElementById('editarDeficiencia').value = user.categoria_deficiencia || '';
-      document.getElementById('editarDeficiencia').required = user.nivel_usuario === 'ALUNO';
-      document.getElementById('editarDeficienciaField').hidden = user.nivel_usuario !== 'ALUNO';
-      document.getElementById('editarCurso').value = user.curso || '';
-      document.getElementById('editarPeriodo').value = user.periodo || '';
-      document.getElementById('editarTelefone').value = user.telefone || '';
+  getElement<HTMLElement>('usuariosResultado')?.addEventListener('click', async event => {
+    if (!(event.target instanceof Element)) return;
+    const editButton = event.target.closest<HTMLButtonElement>('.editar-usuario');
+    const toggleButton = event.target.closest<HTMLButtonElement>('.alternar-usuario');
+    if (editButton) {
+      const encodedUser = editButton.dataset.user;
+      if (!encodedUser) return;
+      const user = JSON.parse(decodeURIComponent(encodedUser)) as AdminUser;
+      const values: Array<[string, string]> = [
+        ['editarUsuarioId', String(user.id_usuario || '')],
+        ['editarNome', user.nome || ''],
+        ['editarEmail', user.email || ''],
+        ['editarPapel', user.nivel_usuario || ''],
+        ['editarMatricula', user.matricula || ''],
+        ['editarDeficiencia', user.categoria_deficiencia || ''],
+        ['editarCurso', user.curso || ''],
+        ['editarPeriodo', user.periodo || ''],
+        ['editarTelefone', user.telefone || ''],
+      ];
+      values.forEach(([id, value]) => {
+        const input = getElement<HTMLInputElement | HTMLSelectElement>(id);
+        if (input) input.value = value;
+      });
+      const isStudent = user.nivel_usuario === 'ALUNO';
+      const matricula = getElement<HTMLInputElement>('editarMatricula');
+      const disability = getElement<HTMLSelectElement>('editarDeficiencia');
+      const disabilityField = getElement<HTMLElement>('editarDeficienciaField');
+      if (matricula) matricula.required = isStudent;
+      if (disability) disability.required = isStudent;
+      if (disabilityField) disabilityField.hidden = !isStudent;
       return;
     }
-    if (!toggle) return;
+    if (!toggleButton) return;
+    const userId = toggleButton.dataset.id;
+    if (!userId) return;
     try {
-      const action = toggle.dataset.active === 'true' ? 'desativar' : 'reativar';
-      await api(`/api/usuarios/${toggle.dataset.id}/${action}`, { method: 'POST' });
+      const action = toggleButton.dataset.active === 'true' ? 'desativar' : 'reativar';
+      await api(`/api/usuarios/${userId}/${action}`, { method: 'POST' });
       await loadUsers();
       await loadAudit();
     } catch (error) {
-      const output = document.getElementById('usuarioMensagem');
-      if (output) output.textContent = error.message;
+      const output = getElement<HTMLElement>('usuarioMensagem');
+      if (output) output.textContent = errorMessage(error);
     }
   });
-  document.getElementById('editarUsuarioForm')?.addEventListener('submit', event => {
+  getElement<HTMLFormElement>('editarUsuarioForm')?.addEventListener('submit', event => {
     event.preventDefault();
     const form = event.currentTarget;
+    if (!(form instanceof HTMLFormElement)) return;
     void once(form, async () => {
-      const value = id => document.getElementById(id).value;
-      const payload = {
-        nome: value('editarNome'),
-        email: value('editarEmail'),
-        nivel_usuario: value('editarPapel'),
-        matricula: value('editarMatricula'),
-        categoria_deficiencia: value('editarDeficiencia'),
-        curso: value('editarCurso'),
-        periodo: value('editarPeriodo'),
-        telefone: value('editarTelefone'),
+      const payload: Record<string, string> = {
+        nome: getValue('editarNome'),
+        email: getValue('editarEmail'),
+        nivel_usuario: getValue('editarPapel'),
+        matricula: getValue('editarMatricula'),
+        categoria_deficiencia: getValue('editarDeficiencia'),
+        curso: getValue('editarCurso'),
+        periodo: getValue('editarPeriodo'),
+        telefone: getValue('editarTelefone'),
       };
-      const password = value('editarSenha');
+      const password = getValue('editarSenha');
       if (password) payload.senha = password;
       try {
-        await api(`/api/usuarios/${value('editarUsuarioId')}`, { method: 'PATCH', body: JSON.stringify(payload) });
+        await api(`/api/usuarios/${getValue('editarUsuarioId')}`, { method: 'PATCH', body: JSON.stringify(payload) });
         formMessage(form, 'Usuário atualizado.');
         form.reset();
         await loadUsers();
         await loadAudit();
-      } catch (error) { formMessage(form, error.message); }
+      } catch (error) { formMessage(form, errorMessage(error)); }
     });
   });
 }
 async function loadUsers() {
-  const out = document.getElementById('usuariosResultado');
+  const out = getElement<HTMLElement>('usuariosResultado');
   if (!out || currentUser?.nivel_usuario !== 'COORDENADOR') return;
   try {
-    const rows = await api('/api/usuarios');
+    const rows = await api<AdminUser[]>('/api/usuarios');
     out.innerHTML = rows.length
-      ? `<div class="table-wrap"><table><thead><tr><th>ID</th><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Matrícula</th><th>Deficiência</th><th>Estado</th><th>Ações</th></tr></thead><tbody>${rows.map(user => `<tr><td>${user.id_usuario}</td><td>${esc(user.nome)}</td><td>${esc(user.email)}</td><td>${esc(user.nivel_usuario)}</td><td>${esc(user.matricula || '—')}</td><td>${esc(categoryLabels[user.categoria_deficiencia] || user.categoria_deficiencia || '—')}</td><td>${user.ativo ? 'Ativo' : 'Inativo'}</td><td><button class="btn secondary editar-usuario" type="button" data-user="${encodeURIComponent(JSON.stringify(user))}">Editar</button> <button class="btn secondary alternar-usuario" type="button" data-id="${user.id_usuario}" data-active="${Boolean(user.ativo)}">${user.ativo ? 'Desativar' : 'Reativar'}</button></td></tr>`).join('')}</tbody></table></div>`
+      ? `<div class="table-wrap"><table><thead><tr><th>ID</th><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Matrícula</th><th>Deficiência</th><th>Estado</th><th>Ações</th></tr></thead><tbody>${rows.map(user => `<tr><td>${user.id_usuario}</td><td>${esc(user.nome)}</td><td>${esc(user.email)}</td><td>${esc(user.nivel_usuario)}</td><td>${esc(user.matricula || '—')}</td><td>${esc(categoryLabels[user.categoria_deficiencia || ''] || user.categoria_deficiencia || '—')}</td><td>${user.ativo ? 'Ativo' : 'Inativo'}</td><td><button class="btn secondary editar-usuario" type="button" data-user="${encodeURIComponent(JSON.stringify(user))}">Editar</button> <button class="btn secondary alternar-usuario" type="button" data-id="${user.id_usuario}" data-active="${Boolean(user.ativo)}">${user.ativo ? 'Desativar' : 'Reativar'}</button></td></tr>`).join('')}</tbody></table></div>`
       : '<p class="muted">Nenhum usuário cadastrado.</p>';
-  } catch (error) { out.textContent = error.message; }
+  } catch (error) { out.textContent = errorMessage(error); }
 }
 async function loadAudit() {
-  const out = document.getElementById('auditoriaResultado');
+  const out = getElement<HTMLElement>('auditoriaResultado');
   if (!out || currentUser?.nivel_usuario !== 'COORDENADOR') return;
   try {
-    const rows = await api('/api/auditoria');
+    const rows = await api<AuditEvent[]>('/api/auditoria');
     out.innerHTML = rows.length
       ? `<div class="table-wrap"><table><thead><tr><th>Data</th><th>Ator</th><th>Perfil</th><th>Ação</th><th>Registro</th></tr></thead><tbody>${rows.map(row => `<tr><td>${dateText(row.ocorrido_em)}</td><td>#${row.ator_id_usuario}</td><td>${esc(row.ator_papel)}</td><td>${esc(row.acao)}</td><td>${esc(row.entidade)} #${esc(row.alvo_id)}</td></tr>`).join('')}</tbody></table></div>`
       : '<p class="muted">Nenhum evento registrado.</p>';
-  } catch (error) { out.textContent = error.message; }
+  } catch (error) { out.textContent = errorMessage(error); }
 }
 async function exportReports() {
-  const button = document.getElementById('exportarRelatorios');
+  const button = getElement<HTMLButtonElement>('exportarRelatorios');
   if (!button) return;
   button.disabled = true;
   try {
-    const rows = await api('/api/relatorios');
+    const rows = await api<Report[]>('/api/relatorios');
     if (!rows.length) throw new Error('Não há relatórios para exportar.');
-    const columns = ['id_relatorio', 'id_aluno', 'categoria_deficiencia', 'materia', 'data_relatorio', 'titulo', 'data_inicio', 'data_fim', 'avaliacoes', 'descricao'];
-    const cell = value => `"${String(value && typeof value === 'object' ? JSON.stringify(value) : value ?? '').replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
+    const columns: (keyof Report)[] = ['id_relatorio', 'id_aluno', 'categoria_deficiencia', 'materia', 'data_relatorio', 'titulo', 'data_inicio', 'data_fim', 'avaliacoes', 'descricao'];
+    const cell = (value: unknown) => `"${String(value && typeof value === 'object' ? JSON.stringify(value) : value ?? '').replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
     const csv = '\uFEFF' + [columns.join(';'), ...rows.map(row => columns.map(key => cell(row[key])).join(';'))].join('\r\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const link = document.createElement('a');
@@ -807,9 +1013,9 @@ async function exportReports() {
     link.click();
     URL.revokeObjectURL(url);
   } catch (error) {
-    const out = document.getElementById('relatoriosResultado');
-    if (out) out.textContent = error.message;
+    const out = getElement<HTMLElement>('relatoriosResultado');
+    if (out) out.textContent = errorMessage(error);
   } finally { button.disabled = false; }
 }
 
-iniciarSessao();
+if (document.body.classList.contains('portal')) void iniciarSessao();

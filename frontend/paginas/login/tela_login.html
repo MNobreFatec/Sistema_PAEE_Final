@@ -31,7 +31,7 @@
         src="https://images.unsplash.com/photo-1577896851231-70ef18881754?auto=format&fit=crop&w=1600&q=80"
         alt="Professora ministrando aula aos alunos"
         class="absolute inset-0 h-full w-full object-cover object-center"
-        onerror="this.src='https://images.unsplash.com/photo-1524178232363-1fb2b075b655?auto=format&fit=crop&w=1600&q=80'"
+        data-fallback-src="https://images.unsplash.com/photo-1524178232363-1fb2b075b655?auto=format&fit=crop&w=1600&q=80"
       />
 
       <!-- Película de sobreposição escura com o gradiente original -->
@@ -116,13 +116,13 @@
         <div id="statusMessage" class="hidden mb-5 p-4 rounded-xl text-sm transition-all duration-300 items-center gap-3" role="status" aria-live="polite">
           <i id="statusIcon" class="fa-solid"></i>
           <span id="statusText" class="flex-1 font-medium"></span>
-          <button type="button" onclick="hideMessage()" aria-label="Fechar mensagem" class="text-current opacity-60 hover:opacity-100 p-1">
+          <button type="button" data-action="hide-message" aria-label="Fechar mensagem" class="text-current opacity-60 hover:opacity-100 p-1">
             <i class="fa-solid fa-xmark"></i>
           </button>
         </div>
 
         <!-- Formulário Clicksign-Style Minimalista: sem placeholders e sem a seção "Acesse com" -->
-        <form id="loginForm" class="space-y-5" onsubmit="handleLogin(event)">
+        <form id="loginForm" class="space-y-5">
           <div>
             <label for="identifier" class="block text-xs font-semibold uppercase tracking-wider text-fatec-slate mb-2">
               E-mail institucional
@@ -147,7 +147,7 @@
               <label for="password" class="block text-xs font-semibold uppercase tracking-wider text-fatec-slate">
                 Senha
               </label>
-              <a href="#" onclick="handleForgotPassword(event)" class="text-xs font-medium text-fatec-red hover:text-fatec-darkred transition-colors">
+              <a href="#" data-action="forgot-password" class="text-xs font-medium text-fatec-red hover:text-fatec-darkred transition-colors">
                 Esqueceu a senha?
               </a>
             </div>
@@ -164,7 +164,6 @@
               <button
                 type="button"
                 id="togglePasswordBtn"
-                onclick="togglePasswordVisibility()"
                 aria-label="Mostrar ou ocultar senha"
                 class="absolute inset-y-0 right-0 pr-3.5 flex items-center text-gray-400 hover:text-fatec-slate focus:outline-none"
                 title="Mostrar ou ocultar senha"
@@ -199,9 +198,9 @@
           © 2026 Fatec Indaiatuba • Centro Paula Souza
         </div>
         <div class="flex items-center gap-4">
-          <a href="#" onclick="showInfoModal('Termos de Uso', 'Ao utilizar este sistema, você concorda com as diretrizes de segurança da informação do Centro Paula Souza.'); return false;" class="hover:text-fatec-slate transition-colors">Termos de Uso</a>
+          <a href="#" data-modal-title="Termos de Uso" data-modal-content="Ao utilizar este sistema, você concorda com as diretrizes de segurança da informação do Centro Paula Souza." class="hover:text-fatec-slate transition-colors">Termos de Uso</a>
           <span>•</span>
-          <a href="#" onclick="showInfoModal('Privacidade & LGPD', 'Seus dados acadêmicos são tratados com total sigilo nos termos da Lei Geral de Proteção de Dados (LGPD).'); return false;" class="hover:text-fatec-slate transition-colors">Privacidade</a>
+          <a href="#" data-modal-title="Privacidade &amp; LGPD" data-modal-content="Seus dados acadêmicos são tratados com total sigilo nos termos da Lei Geral de Proteção de Dados (LGPD)." class="hover:text-fatec-slate transition-colors">Privacidade</a>
           <span>•</span>
           <a href="https://vestibularfatec.com.br" target="_blank" rel="noopener noreferrer" class="hover:text-fatec-slate transition-colors">Vestibular</a>
         </div>
@@ -214,13 +213,13 @@
     <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-gray-100 transform transition-all">
       <div class="flex justify-between items-center mb-3">
         <h3 id="modalTitle" class="text-base font-bold text-fatec-dark"></h3>
-        <button type="button" onclick="closeInfoModal()" aria-label="Fechar janela" class="text-gray-400 hover:text-gray-600 p-1">
+        <button type="button" data-action="close-modal" aria-label="Fechar janela" class="text-gray-400 hover:text-gray-600 p-1">
           <i class="fa-solid fa-xmark"></i>
         </button>
       </div>
       <p id="modalContent" class="text-sm text-fatec-slate leading-relaxed mb-6"></p>
       <div class="flex justify-end">
-        <button type="button" onclick="closeInfoModal()" class="px-4 py-2 rounded-lg bg-fatec-red text-white text-xs font-semibold hover:bg-fatec-darkred transition-colors">
+        <button type="button" data-action="close-modal" class="px-4 py-2 rounded-lg bg-fatec-red text-white text-xs font-semibold hover:bg-fatec-darkred transition-colors">
           Compreendi
         </button>
       </div>
@@ -228,6 +227,6 @@
   </div>
 
   <!-- Script customizado -->
-  <script src="script.js"></script>
+  <script type="module" src="script.ts"></script>
 </body>
 </html>
