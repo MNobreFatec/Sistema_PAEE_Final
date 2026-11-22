@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+ <head>
+  <meta charset="utf-8">
+  <meta content="width=device-width,initial-scale=1" name="viewport">
+  <title>
+   Cria&ccedil;&atilde;o de relat&oacute;rio | PAEE
+  </title>
+  <link href="../css/style.css" rel="stylesheet">
+  <link href="../css/telas.css" rel="stylesheet">
+ </head>
+ <body class="portal">
+  <div class="layout">
+   <aside class="sidebar">
+    <div class="brand">
+     <span class="brand-mark" aria-hidden="true">PAEE</span>
+     <div>
+      <strong>
+       Sistema PAEE
+      </strong>
+      <small>
+       Portal de Atendimento
+      </small>
+     </div>
+    </div>
+    <div class="menu-label">
+     MENU PRINCIPAL
+    </div>
+    <div class="side-links">
+     <a class="" href="tela_inicial.html">
+      <span class="symbol">
+       ⌂
+      </span>
+      In&iacute;cio
+     </a>
+     <a class="" href="feedback.html">
+      <span class="symbol">
+       &star;
+      </span>
+      Feedback
+     </a>
+     <a class="active" href="criar_relatorio.html">
+      <span class="symbol">
+       ▤
+      </span>
+      Criar relat&oacute;rio
+     </a>
+     <a class="" href="lista_chamados.html">
+      <span class="symbol">
+       ☷
+      </span>
+      Chamados
+     </a>
+     <a class="" href="dashboard.html">
+      <span class="symbol">
+       ▥
+      </span>
+      Dashboard
+     </a>
+     <a href="solicitacao_paee.html"><span class="symbol">＋</span>Solicitação PAEE</a>
+     <a href="historico.html"><span class="symbol">◷</span>Histórico</a>
+     <a href="designacao_assistente.html"><span class="symbol">♙</span>Designações</a>
+     <a href="assinaturas.html"><span class="symbol">✓</span>Assinaturas</a>
+    </div>
+    <div class="sidebar-footer">
+     Fatec Indaiatuba
+     <br>
+     Ambiente local — armazenamento JSON
+    </div>
+   </aside>
+   <div class="content">
+    <div class="top">
+     <div>
+      <h1>
+       Cria&ccedil;&atilde;o de relat&oacute;rio
+      </h1>
+      <p>
+       Organize e registre as informa&ccedil;&otilde;es dos atendimentos.
+      </p>
+     </div>
+     <div class="date" id="date">
+     </div>
+    </div>
+    <section class="panel" style="max-width:1000px">
+     <h3>
+      Novo relat&oacute;rio
+     </h3>
+     <p class="muted">
+      Preencha os dados obrigatórios e envie para salvar o relatório no sistema. Os registros enviados aparecem na tabela abaixo.
+     </p>
+     <form id="relatorioForm" data-role-only="ASSISTENTE">
+      <div class="form-grid">
+       <div class="field">
+        <label for="matricula">Matrícula do aluno</label>
+        <select id="matricula" name="matricula" required>
+         <option value="">Carregando alunos designados...</option>
+        </select>
+       </div>
+       <div class="field">
+        <label for="titulo">
+         T&iacute;tulo do relat&oacute;rio
+        </label>
+        <input id="titulo" placeholder="Ex.: Relat&oacute;rio mensal de chamados" required>
+       </div>
+       <div class="field">
+        <label for="tipo">
+         Tipo de relat&oacute;rio
+        </label>
+        <select id="tipo" required>
+         <option value>
+          Selecione o tipo
+         </option>
+         <option>
+          Atendimentos
+         </option>
+         <option>
+          Chamados
+         </option>
+         <option>
+          Acompanhamento
+         </option>
+         <option>
+          Geral
+         </option>
+        </select>
+       </div>
+       <div class="field">
+        <label for="materia">Matéria</label>
+        <input id="materia" name="materia" maxlength="120" required placeholder="Ex.: Matemática">
+       </div>
+       <div class="field">
+        <label for="dataRelatorio">Data do relatório</label>
+        <input id="dataRelatorio" name="data_relatorio" required type="date">
+       </div>
+       <div class="field">
+        <label for="categoriaDeficienciaRelatorio">Categoria de deficiência</label>
+        <input id="categoriaDeficienciaRelatorio" type="text" value="Selecione um aluno" readonly aria-live="polite">
+       </div>
+       <div class="field full"><div id="camposEspecificos" class="form-grid" aria-live="polite"></div></div>
+       <div class="field">
+        <label for="inicio">
+         Data inicial
+        </label>
+        <input id="inicio" required type="date">
+       </div>
+       <div class="field">
+        <label for="fim">
+         Data final
+        </label>
+        <input id="fim" required type="date">
+       </div>
+       <div class="field">
+        <label for="responsavel">
+         Respons&aacute;vel
+        </label>
+        <input id="responsavel" placeholder="Nome do respons&aacute;vel" required>
+       </div>
+       <div class="field">
+        <label for="situacao">
+         Situa&ccedil;&atilde;o
+        </label>
+        <select id="situacao">
+         <option>
+          Todas
+         </option>
+         <option>
+          Aberto
+         </option>
+         <option>
+          Em andamento
+         </option>
+         <option>
+          Conclu&iacute;do
+         </option>
+        </select>
+       </div>
+       <div class="field full">
+        <label for="descricao">
+         Descri&ccedil;&atilde;o e observa&ccedil;&otilde;es
+        </label>
+        <textarea id="descricao" placeholder="Descreva os principais acontecimentos..."></textarea>
+       </div>
+      </div>
+      <p class="actions">
+       <button class="btn" type="submit">
+        Enviar e salvar relatório
+       </button>
+       <button class="btn secondary" type="reset">
+        Limpar campos
+       </button>
+      </p>
+      <p class="message" role="status" aria-live="polite"></p>
+     </form>
+    </section>
+    <section class="panel"><div class="top"><h3>Relatórios salvos</h3><button class="btn secondary" id="exportarRelatorios" type="button">Exportar CSV</button></div><div id="relatoriosResultado" class="table-wrap">Carregando relatórios...</div></section>
+    <section class="panel" id="detalhesRelatorio" hidden aria-live="polite"><div class="top"><h3>Detalhes do relatório</h3><div class="actions"><button class="btn secondary" id="imprimirRelatorio" type="button">Imprimir / salvar PDF</button><button class="btn secondary" id="fecharDetalhesRelatorio" type="button">Fechar detalhes</button></div></div><div id="detalhesRelatorioConteudo"></div></section>
+   </div>
+  </div>
+  <script src="../js/telas.js">
+  </script>
+ </body>
+</html>
