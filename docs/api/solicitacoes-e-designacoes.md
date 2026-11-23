@@ -171,3 +171,7 @@ O criador é derivado da sessão e não aparece como campo gravável ou identifi
 - A rota não define `AGUARDANDO_ASSINATURAS` nem `APROVADA`; a devolução de `AGUARDANDO_ASSINATURAS` para `EM_PREENCHIMENTO` invalida assinaturas e atualiza os recursos atomicamente.
 - Designação exige aluno/assistente ativos e recusa período invertido/sobreposto, incluindo sobreposição concorrente.
 - Assistente só recebe os alunos em designações ativas próprias.
+
+## Compatibilidade com o frontend legado
+
+O frontend ainda chama `/api/solicitacoes` e `/api/designacoes` em `frontend/js/telas.ts`, além de `/api/solicitacoes` em `frontend/js/dashboard.ts`. Esta branch implementa os novos fluxos sob `/api/v1` e não migra nem remove essas chamadas legadas. A integração do frontend deve ser feita em uma etapa própria; até lá, não se deve tratar os dois contratos como fontes concorrentes nem afirmar que a interface já consome a API v1.

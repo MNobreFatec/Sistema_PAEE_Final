@@ -1,0 +1,535 @@
+import assert from "node:assert/strict";
+import { randomBytes, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import type { Server } from "node:http";
+import test from "node:test";
+import bcrypt from "bcrypt";
+import { createApp } from "../../src/app.js";
+import { loadEnv } from "../../src/config/env.js";
+import { createDatabasePool } from "../../src/database/pool.js";
+import { DesignacaoRepository } from "../../src/repositories/designacao.repository.js";
+import { SolicitacaoRepository } from "../../src/repositories/solicitacao.repository.js";
+import { UsuarioRepository } from "../../src/repositories/usuario.repository.js";
+import { AuthService } from "../../src/services/auth.service.js";
+import { DesignacaoService } from "../../src/services/designacao.service.js";
+import { SolicitacaoService } from "../../src/services/solicitacao.service.js";
+import { UsuarioService } from "../../src/services/usuario.service.js";
+
+interface FixtureUser {
+  id: string;
+  publicId: string;
+}
+
+interface FixtureStudent extends FixtureUser {
+  alunoId: string;
+}
+
+interface LoginResponse {
+  access_token: string;
+  usuario: {
+    perfil: string;
+  };
+}
+
+interface SolicitationResponse {
+  id: string;
+  formulario_id: string;
+  status: string;
+}
+
+interface DesignationResponse {
+  id: string;
+  aluno_id: string;
+  assistente_id: string;
+  data_inicio: string;
+  data_fim: string | null;
+}
+
+const enabled = process.env.RUN_DATABASE_INTEGRATION_TESTS === "1";
+
+function addDays(date: string, days: number): string {
+  const result = new Date(`${date}T00:00:00.000Z`);
+  result.setUTCDate(result.getUTCDate() + days);
+  return result.toISOString().slice(0, 10);
+}
+
+test(
+  "fluxos HTTP de solicitação e designação persistem com escopo e concorrência",
+  { skip: !enabled },
+  async () => {
+    const env = loadEnv();
+    const pool = createDatabasePool({
+      connectionString: env.DATABASE_URL,
+    });
+    const marker = randomUUID();
+    const emailPrefix = `paee-e2e-${marker}`;
+    const requestReason = `Teste de integração ${marker}`;
+    const enrollmentPrefix = `E2E-${marker}`;
+    const userIds: string[] = [];
+    const studentUserIds: string[] = [];
+    const studentIds: string[] = [];
+    let server: Server | undefined;
+    let cleanupError: unknown;
+
+    try {
+      const password = randomBytes(32).toString("hex");
+      const passwordHash = await bcrypt.hash(password, 4);
+      const seed = await pool.connect();
+      let coordinator: FixtureUser;
+      let assistantOne: FixtureUser;
+      let assistantTwo: FixtureUser;
+      let studentOne: FixtureStudent;
+      let studentTwo: FixtureStudent;
+
+      try {
+        await seed.query("BEGIN");
+
+        async function createUser(
+          profile: string,
+          label: string,
+        ): Promise<FixtureUser> {
+          const result = await seed.query<{
+            id: string;
+            public_id: string;
+          }>(
+            `INSERT INTO public.usuarios
+               (id_tipo_usuario, email, senha_hash, nome, ativo, troca_senha_obrigatoria)
+             SELECT id_tipo_usuario, $1, $2, $3, TRUE, FALSE
+             FROM public.tipos_usuario
+             WHERE codigo = $4
+             RETURNING id_usuario::text AS id, public_id::text AS public_id`,
+            [
+              `${emailPrefix}-${label}@example.invalid`,
+              passwordHash,
+              `Usuário sintético ${label}`,
+              profile,
+            ],
+          );
+          const row = result.rows[0];
+          if (!row) {
+            throw new Error(`Perfil de teste não criado: ${profile}.`);
+          }
+
+          userIds.push(row.id);
+          return {
+            id: row.id,
+            publicId: `usr_${row.public_id}`,
+          };
+        }
+
+        async function createStudent(
+          label: string,
+          matricula: string,
+        ): Promise<FixtureStudent> {
+          const user = await createUser("ALUNO", label);
+          studentUserIds.push(user.id);
+          const result = await seed.query<{
+            id: string;
+            public_id: string;
+          }>(
+            `INSERT INTO public.alunos
+               (id_usuario, matricula, id_categoria, curso, periodo)
+             SELECT $1, $2, id_categoria, 'Curso de teste', 'Integração'
+             FROM public.categorias_deficiencia
+             WHERE codigo = 'AUTISMO' AND ativo = TRUE
+             RETURNING id_aluno::text AS id, public_id::text AS public_id`,
+            [user.id, matricula],
+          );
+          const row = result.rows[0];
+          if (!row) {
+            throw new Error("Perfil relacionado do aluno não foi criado.");
+          }
+
+          studentIds.push(row.id);
+          return {
+            ...user,
+            alunoId: `alu_${row.public_id}`,
+          };
+        }
+
+        coordinator = await createUser("COORDENADOR", "coordenacao");
+        assistantOne = await createUser("ASSISTENTE", "assistente-1");
+        assistantTwo = await createUser("ASSISTENTE", "assistente-2");
+        studentOne = await createStudent(
+          "aluno-1",
+          `${enrollmentPrefix}-1`,
+        );
+        studentTwo = await createStudent(
+          "aluno-2",
+          `${enrollmentPrefix}-2`,
+        );
+        await seed.query("COMMIT");
+      } catch (error) {
+        await seed.query("ROLLBACK");
+        userIds.length = 0;
+        studentUserIds.length = 0;
+        studentIds.length = 0;
+        throw error;
+      } finally {
+        seed.release();
+      }
+
+      const userRepository = new UsuarioRepository(pool);
+      const app = createApp({
+        database: pool,
+        auth: new AuthService(userRepository, env),
+        users: new UsuarioService(userRepository),
+        solicitacoes: new SolicitacaoService(
+          new SolicitacaoRepository(pool),
+        ),
+        designacoes: new DesignacaoService(
+          new DesignacaoRepository(pool),
+        ),
+      });
+      server = app.listen(0, "127.0.0.1");
+      await once(server, "listening");
+      const address = server.address();
+      assert.ok(address && typeof address !== "string");
+      const baseUrl = `http://127.0.0.1:${address.port}`;
+
+      const readiness = await fetch(`${baseUrl}/health/ready`);
+      assert.equal(readiness.status, 200);
+
+      const anonymous = await fetch(
+        `${baseUrl}/api/v1/solicitacoes`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ motivo: requestReason }),
+        },
+      );
+      assert.equal(anonymous.status, 401);
+
+      async function login(
+        label: string,
+        expectedProfile: string,
+      ): Promise<string> {
+        const response = await fetch(`${baseUrl}/api/v1/auth/login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: `${emailPrefix}-${label}@example.invalid`,
+            senha: password,
+          }),
+        });
+        const body = (await response.json()) as LoginResponse;
+        assert.equal(response.status, 200);
+        assert.equal(body.usuario.perfil, expectedProfile);
+        return body.access_token;
+      }
+
+      const coordinatorToken = await login("coordenacao", "COORDENADOR");
+      const assistantOneToken = await login("assistente-1", "ASSISTENTE");
+      const assistantTwoToken = await login("assistente-2", "ASSISTENTE");
+      const studentOneToken = await login("aluno-1", "ALUNO");
+      const studentTwoToken = await login("aluno-2", "ALUNO");
+
+      const solicitationResponse = await fetch(
+        `${baseUrl}/api/v1/solicitacoes`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${studentOneToken}`,
+          },
+          body: JSON.stringify({ motivo: requestReason }),
+        },
+      );
+      assert.equal(solicitationResponse.status, 201);
+      const solicitation =
+        (await solicitationResponse.json()) as SolicitationResponse;
+      assert.match(solicitation.id, /^sol_/);
+      assert.match(solicitation.formulario_id, /^frm_/);
+      assert.equal(solicitation.status, "ABERTA");
+
+      const solicitationDetail = await fetch(
+        `${baseUrl}/api/v1/solicitacoes/${solicitation.id}`,
+        { headers: { Authorization: `Bearer ${studentOneToken}` } },
+      );
+      assert.equal(solicitationDetail.status, 200);
+      assert.equal(
+        (await solicitationDetail.json()).formulario_id,
+        solicitation.formulario_id,
+      );
+
+      const hiddenSolicitation = await fetch(
+        `${baseUrl}/api/v1/solicitacoes/${solicitation.id}`,
+        { headers: { Authorization: `Bearer ${studentTwoToken}` } },
+      );
+      assert.equal(hiddenSolicitation.status, 404);
+
+      const studentOneList = await fetch(
+        `${baseUrl}/api/v1/solicitacoes`,
+        { headers: { Authorization: `Bearer ${studentOneToken}` } },
+      );
+      assert.equal(studentOneList.status, 200);
+      assert.equal((await studentOneList.json()).length, 1);
+
+      const studentTwoList = await fetch(
+        `${baseUrl}/api/v1/solicitacoes`,
+        { headers: { Authorization: `Bearer ${studentTwoToken}` } },
+      );
+      assert.equal(studentTwoList.status, 200);
+      assert.equal((await studentTwoList.json()).length, 0);
+
+      const persistedSolicitation = await pool.query<{
+        criado_por: string;
+        status: string;
+        formulario_status: string;
+      }>(
+        `SELECT s.criado_por::text AS criado_por,
+                s.status,
+                f.status AS formulario_status
+         FROM public.solicitacoes AS s
+         JOIN public.formularios AS f
+           ON f.id_solicitacao = s.id_solicitacao
+         WHERE s.public_id = $1::uuid`,
+        [solicitation.id.slice("sol_".length)],
+      );
+      assert.equal(persistedSolicitation.rows.length, 1);
+      assert.equal(persistedSolicitation.rows[0]?.status, "ABERTA");
+      assert.equal(
+        persistedSolicitation.rows[0]?.formulario_status,
+        "RASCUNHO",
+      );
+      assert.equal(
+        persistedSolicitation.rows[0]?.criado_por,
+        studentUserIds[0],
+      );
+
+      const deniedDesignation = await fetch(
+        `${baseUrl}/api/v1/designacoes`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${studentOneToken}`,
+          },
+          body: JSON.stringify({
+            aluno_id: studentOne.alunoId,
+            assistente_id: assistantOne.publicId,
+            data_inicio: "2026-01-01",
+          }),
+        },
+      );
+      assert.equal(deniedDesignation.status, 403);
+
+      const todayResult = await pool.query<{ today: string }>(
+        "SELECT CURRENT_DATE::text AS today",
+      );
+      const today = todayResult.rows[0]?.today;
+      assert.ok(today);
+      const overlapStart = addDays(today, 2);
+      const overlapEnd = addDays(today, 4);
+
+      async function createDesignation(
+        assistant: FixtureUser,
+        start: string,
+        end: string,
+      ): Promise<Response> {
+        return fetch(`${baseUrl}/api/v1/designacoes`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${coordinatorToken}`,
+          },
+          body: JSON.stringify({
+            aluno_id: studentOne.alunoId,
+            assistente_id: assistant.publicId,
+            data_inicio: start,
+            data_fim: end,
+          }),
+        });
+      }
+
+      const concurrentResponses = await Promise.all([
+        createDesignation(assistantOne, today, overlapEnd),
+        createDesignation(
+          assistantTwo,
+          overlapEnd,
+          addDays(overlapEnd, 2),
+        ),
+      ]);
+      const concurrentResults = await Promise.all(
+        concurrentResponses.map(async (response) => ({
+          status: response.status,
+          body: (await response.json()) as
+            | DesignationResponse
+            | { erro: { codigo: string } },
+        })),
+      );
+      assert.equal(
+        concurrentResults.filter((result) => result.status === 201).length,
+        1,
+      );
+      assert.equal(
+        concurrentResults.filter((result) => result.status === 409).length,
+        1,
+      );
+      const createdDesignation = concurrentResults.find(
+        (result) => result.status === 201,
+      )?.body as DesignationResponse | undefined;
+      const conflict = concurrentResults.find(
+        (result) => result.status === 409,
+      )?.body as { erro: { codigo: string } } | undefined;
+      assert.ok(createdDesignation);
+      assert.equal(conflict?.erro.codigo, "DESIGNACAO_CONFLITANTE");
+      assert.equal(createdDesignation.aluno_id, studentOne.alunoId);
+
+      const administrativeList = await fetch(
+        `${baseUrl}/api/v1/designacoes`,
+        { headers: { Authorization: `Bearer ${coordinatorToken}` } },
+      );
+      assert.equal(administrativeList.status, 200);
+      const listedDesignations =
+        (await administrativeList.json()) as DesignationResponse[];
+      assert.equal(listedDesignations.length, 1);
+      assert.equal(listedDesignations[0]?.id, createdDesignation.id);
+
+      const winnerAssistant =
+        createdDesignation.assistente_id === assistantOne.publicId
+          ? assistantOne
+          : assistantTwo;
+      const winnerToken =
+        winnerAssistant.publicId === assistantOne.publicId
+          ? assistantOneToken
+          : assistantTwoToken;
+      const loserToken =
+        winnerAssistant.publicId === assistantOne.publicId
+          ? assistantTwoToken
+          : assistantOneToken;
+
+      const assignedStudents = await fetch(
+        `${baseUrl}/api/v1/alunos-designados`,
+        { headers: { Authorization: `Bearer ${winnerToken}` } },
+      );
+      assert.equal(assignedStudents.status, 200);
+      const assignedItems =
+        (await assignedStudents.json()) as Array<{ id: string }>;
+      assert.equal(assignedItems.length, 1);
+      assert.equal(assignedItems[0]?.id, studentOne.alunoId);
+
+      const forgedScope = await fetch(
+        `${baseUrl}/api/v1/alunos-designados?assistente_id=${encodeURIComponent(winnerAssistant.publicId)}`,
+        { headers: { Authorization: `Bearer ${loserToken}` } },
+      );
+      assert.equal(forgedScope.status, 200);
+      assert.equal((await forgedScope.json()).length, 0);
+
+      const persistedDesignation = await pool.query<{
+        criado_por: string;
+        data_inicio: string;
+        data_fim: string;
+      }>(
+        `SELECT d.criado_por::text AS criado_por,
+                d.data_inicio::text AS data_inicio,
+                d.data_fim::text AS data_fim
+         FROM public.designacoes AS d
+         WHERE d.id_aluno = $1`,
+        [studentIds[0]],
+      );
+      assert.equal(persistedDesignation.rows.length, 1);
+      assert.equal(
+        persistedDesignation.rows[0]?.criado_por,
+        userIds[0],
+      );
+      assert.equal(
+        persistedDesignation.rows[0]?.data_inicio,
+        createdDesignation.data_inicio,
+      );
+      assert.equal(
+        persistedDesignation.rows[0]?.data_fim,
+        createdDesignation.data_fim,
+      );
+    } finally {
+      if (server) {
+        await new Promise<void>((resolve, reject) => {
+          server?.close((error) => {
+            if (error) {
+              reject(error);
+              return;
+            }
+            resolve();
+          });
+        });
+      }
+
+      if (userIds.length > 0) {
+        const cleanup = await pool.connect();
+        try {
+          await cleanup.query("BEGIN");
+          await cleanup.query(
+            `DELETE FROM public.formularios AS f
+             USING public.solicitacoes AS s
+             WHERE f.id_solicitacao = s.id_solicitacao
+               AND s.motivo = $1`,
+            [requestReason],
+          );
+          await cleanup.query(
+            "DELETE FROM public.solicitacoes WHERE motivo = $1",
+            [requestReason],
+          );
+          await cleanup.query(
+            `DELETE FROM public.designacoes
+             WHERE id_aluno = ANY($1::bigint[])
+                OR id_assistente = ANY($2::bigint[])
+                OR criado_por = ANY($2::bigint[])`,
+            [studentIds, userIds],
+          );
+          await cleanup.query(
+            "DELETE FROM public.alunos WHERE id_usuario = ANY($1::bigint[])",
+            [studentUserIds],
+          );
+          await cleanup.query(
+            "DELETE FROM public.usuarios WHERE id_usuario = ANY($1::bigint[])",
+            [userIds],
+          );
+          await cleanup.query("COMMIT");
+
+          const leftovers = await pool.query<{
+            users: number;
+            students: number;
+            solicitations: number;
+            designations: number;
+          }>(
+            `SELECT
+               (SELECT COUNT(*)::int FROM public.usuarios
+                WHERE email LIKE $1) AS users,
+               (SELECT COUNT(*)::int FROM public.alunos
+                WHERE matricula LIKE $2) AS students,
+               (SELECT COUNT(*)::int FROM public.solicitacoes
+                WHERE motivo = $3) AS solicitations,
+               (SELECT COUNT(*)::int FROM public.designacoes d
+                WHERE d.id_aluno = ANY($4::bigint[])) AS designations`,
+            [
+              `${emailPrefix}-%@example.invalid`,
+              `${enrollmentPrefix}-%`,
+              requestReason,
+              studentIds,
+            ],
+          );
+          assert.deepEqual(leftovers.rows[0], {
+            users: 0,
+            students: 0,
+            solicitations: 0,
+            designations: 0,
+          });
+        } catch (error) {
+          try {
+            await cleanup.query("ROLLBACK");
+          } catch {
+            console.error("Falha ao reverter a limpeza das fixtures.");
+          }
+          cleanupError = error;
+        } finally {
+          cleanup.release();
+        }
+      }
+
+      await pool.end();
+      if (cleanupError) {
+        throw cleanupError;
+      }
+    }
+  },
+);
