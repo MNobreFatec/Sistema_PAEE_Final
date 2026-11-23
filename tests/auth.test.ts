@@ -116,7 +116,40 @@ async function startApp(auth: AuthService): Promise<{
       throw new Error("Troca de senha não esperada neste teste.");
     },
   };
-  const server: Server = createApp({ database, auth, users }).listen(0);
+  const designacoes = {
+    async criar() {
+      throw new Error("Criação de designação não esperada neste teste.");
+    },
+    async listar() {
+      return [];
+    },
+    async listarAlunosDesignados() {
+      return [];
+    },
+  };
+  const server: Server = createApp({
+    database,
+    auth,
+    users,
+    solicitacoes: {
+      async criar() {
+        throw new Error("Criação de solicitação não esperada neste teste.");
+      },
+      async listar() {
+        return [];
+      },
+      async obter() {
+        return null;
+      },
+      async listarHistorico() {
+        return [];
+      },
+      async alterarStatus() {
+        throw new Error("Atualização de status não esperada neste teste.");
+      },
+    },
+    designacoes,
+  }).listen(0);
   await once(server, "listening");
 
   const address = server.address();
