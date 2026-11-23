@@ -16,7 +16,12 @@ before(async () => {
       }
     },
   };
-  server = createApp({ database }).listen(0);
+  const auth = {
+    async login() {
+      throw new Error("Login não esperado neste teste.");
+    },
+  };
+  server = createApp({ database, auth }).listen(0);
   await once(server, "listening");
 
   const address = server.address();

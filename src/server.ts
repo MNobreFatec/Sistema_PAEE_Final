@@ -1,12 +1,16 @@
 import { createApp } from "./app.js";
 import { loadEnv } from "./config/env.js";
 import { createDatabasePool } from "./database/pool.js";
+import { UsuarioRepository } from "./repositories/usuario.repository.js";
+import { AuthService } from "./services/auth.service.js";
 
 const env = loadEnv();
 const database = createDatabasePool({
   connectionString: env.DATABASE_URL,
 });
-const app = createApp({ database });
+const users = new UsuarioRepository(database);
+const auth = new AuthService(users, env);
+const app = createApp({ database, auth });
 const server = app.listen(env.PORT);
 
 server.on("listening", () => {
