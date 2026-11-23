@@ -6,7 +6,7 @@ Define o acesso ao formulário associado à solicitação, a edição de suas se
 
 O `:id` da rota é um identificador público opaco, nunca uma chave interna do banco. A máquina de estados é `RASCUNHO` → `EM_PREENCHIMENTO` → `AGUARDANDO_ASSINATURAS` → `APROVADO`; contrato e schema do banco usam exatamente esses valores. A primeira seção salva move o formulário para `EM_PREENCHIMENTO`. A assinatura da coordenação move formulário e solicitação para `AGUARDANDO_ASSINATURAS`. A assinatura do assistente autor mantém esse estado até a aprovação final, que move o formulário para `APROVADO` e a solicitação para `APROVADA`.
 
-Não há edição nem substituição de anexo depois da primeira assinatura. Reabertura após assinatura não faz parte deste contrato, pois o fluxo existente não preserva versão nem invalida assinaturas anteriores.
+Não há edição nem substituição de anexo depois da primeira assinatura. A coordenação pode devolver a solicitação de `AGUARDANDO_ASSINATURAS` para `EM_PREENCHIMENTO`; essa transição invalida e audita as assinaturas existentes na mesma transação que atualiza solicitação e formulário. Após a correção, a coordenação e o assistente autor devem assinar novamente, nessa ordem. A devolução não preserva as assinaturas anteriores como aprovações do conteúdo revisado.
 
 ## `GET /api/v1/formularios`
 

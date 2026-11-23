@@ -12,11 +12,11 @@ Os estados públicos são `ABERTA`, `EM_ANALISE`, `EM_PREENCHIMENTO`, `AGUARDAND
 | `EM_ANALISE` | `EM_PREENCHIMENTO`, `INDEFERIDA` | Coordenação |
 | `EM_PREENCHIMENTO` | `EM_ANALISE` | Coordenação, para devolver antes das assinaturas |
 | `EM_PREENCHIMENTO` | `AGUARDANDO_ASSINATURAS` | Primeira assinatura, no fluxo transacional do formulário |
-| `AGUARDANDO_ASSINATURAS` | `APROVADA` | Aprovação do formulário após as duas assinaturas |
+| `AGUARDANDO_ASSINATURAS` | `EM_PREENCHIMENTO`, `APROVADA` | Coordenação devolve para correção; aprovação após as duas assinaturas |
 | `APROVADA` | `CONCLUIDA` | Coordenação |
 | `INDEFERIDA`, `CONCLUIDA` | nenhuma | estados terminais |
 
-`PATCH /solicitacoes/:id/status` só inicia as transições administrativas para `EM_ANALISE`, `EM_PREENCHIMENTO`, `INDEFERIDA` e `CONCLUIDA`. As transições para `AGUARDANDO_ASSINATURAS` e `APROVADA` pertencem ao fluxo do formulário e atualizam os dois recursos atomicamente. Não há retorno de `AGUARDANDO_ASSINATURAS` após uma assinatura: o formulário bloqueia edição nesse ponto e o modelo não registra cancelamento/versionamento de assinaturas. Antes da primeira assinatura, a coordenação devolve o trabalho por `EM_PREENCHIMENTO` → `EM_ANALISE` → `EM_PREENCHIMENTO`.
+`PATCH /solicitacoes/:id/status` permite à coordenação devolver uma solicitação de `AGUARDANDO_ASSINATURAS` para `EM_PREENCHIMENTO`. Essa devolução atualiza solicitação e formulário na mesma transação, invalida e audita todas as assinaturas anteriores e exige que o fluxo de assinaturas seja refeito após a correção. A transição para `AGUARDANDO_ASSINATURAS` e a transição para `APROVADA` continuam pertencendo aos fluxos transacionais de assinatura/aprovação.
 
 ## `POST /api/v1/solicitacoes`
 
@@ -155,6 +155,6 @@ O corpo contém somente o destino permitido. A API valida a transição consider
 - Aluno lista/consulta somente seus próprios registros; coordenação consulta o conjunto administrativo.
 - Assistente e professor não consultam solicitações.
 - Transição inválida ou feita pelo perfil errado não altera dados.
-- A rota genérica não executa transições ligadas a assinatura/aprovação.
+- A rota não define `AGUARDANDO_ASSINATURAS` nem `APROVADA`; a devolução de `AGUARDANDO_ASSINATURAS` para `EM_PREENCHIMENTO` invalida assinaturas e atualiza os recursos atomicamente.
 - Designação exige aluno/assistente ativos e recusa período invertido/sobreposto, incluindo sobreposição concorrente.
 - Assistente só recebe os alunos em designações ativas próprias.
