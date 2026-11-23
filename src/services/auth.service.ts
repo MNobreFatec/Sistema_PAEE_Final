@@ -3,6 +3,7 @@ import jwt from "jsonwebtoken";
 import type { AppEnv } from "../config/env.js";
 import { ApiError } from "../errors/ApiError.js";
 import type {
+  PerfilPaee,
   UsuarioAuthRecord,
   UsuarioAuthStore,
   UsuarioPublico,
@@ -22,8 +23,65 @@ export interface LoginResponse {
   usuario: UsuarioPublico;
 }
 
+export interface AuthenticatedUser {
+  id: string;
+  perfil: PerfilPaee;
+}
+
+export interface TokenAuthenticator {
+  authenticateToken(token: string): Promise<AuthenticatedUser>;
+}
+
 const invalidUserPasswordHash =
   "$2b$12$RAIOj5fm57zmgeQNSsA2uemhJynB4FbUiT3YwaIerhR0EKCcE1832";
+
+type TokenConfig = Pick<
+  AppEnv,
+  "AUTH_JWT_SECRET" | "AUTH_JWT_ISSUER" | "AUTH_JWT_AUDIENCE"
+>;
+
+export async function resolveAuthenticatedUser(
+  token: string,
+  users: UsuarioAuthStore,
+  env: TokenConfig,
+): Promise<AuthenticatedUser> {
+  let subject: string;
+
+  try {
+    const verified = jwt.verify(token, env.AUTH_JWT_SECRET, {
+      algorithms: ["HS256"],
+      issuer: env.AUTH_JWT_ISSUER,
+      audience: env.AUTH_JWT_AUDIENCE,
+    });
+
+    if (
+      typeof verified === "string" ||
+      typeof verified.sub !== "string" ||
+      typeof verified.exp !== "number"
+    ) {
+      throw new Error("JWT sem subject ou expiração.");
+    }
+
+    subject = verified.sub;
+  } catch {
+    throw new ApiError(
+      401,
+      "TOKEN_INVALIDO",
+      "Token inválido ou expirado.",
+    );
+  }
+
+  const user = await users.findPublicById(subject);
+  if (!user || !user.ativo) {
+    throw new ApiError(
+      401,
+      "TOKEN_INVALIDO",
+      "Token inválido ou expirado.",
+    );
+  }
+
+  return { id: user.id, perfil: user.perfil };
+}
 
 export function toUsuarioPublico(user: UsuarioAuthRecord): UsuarioPublico {
   return {
@@ -35,7 +93,7 @@ export function toUsuarioPublico(user: UsuarioAuthRecord): UsuarioPublico {
   };
 }
 
-export class AuthService {
+export class AuthService implements TokenAuthenticator {
   constructor(
     private readonly users: UsuarioAuthStore,
     private readonly env: AuthConfig,
@@ -69,5 +127,9 @@ export class AuthService {
       token_type: "bearer",
       usuario: toUsuarioPublico(user),
     };
+  }
+
+  async authenticateToken(token: string): Promise<AuthenticatedUser> {
+    return resolveAuthenticatedUser(token, this.users, this.env);
   }
 }

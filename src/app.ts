@@ -7,7 +7,7 @@ import { createRoutes } from "./routes/index.js";
 
 export interface AppDependencies {
   database: DatabaseProbe;
-  auth: Pick<AuthService, "login">;
+  auth: Pick<AuthService, "login" | "authenticateToken">;
 }
 
 export function createApp(dependencies: AppDependencies) {

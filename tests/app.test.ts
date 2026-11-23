@@ -20,6 +20,9 @@ before(async () => {
     async login() {
       throw new Error("Login não esperado neste teste.");
     },
+    async authenticateToken() {
+      throw new Error("Autenticação não esperada neste teste.");
+    },
   };
   server = createApp({ database, auth }).listen(0);
   await once(server, "listening");
@@ -54,6 +57,17 @@ test("GET /health/ready retorna pronto quando o banco responde", async () => {
 
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { status: "ready" });
+});
+
+test("rotas de usuários e perfil exigem autenticação", async () => {
+  for (const path of ["/api/v1/usuarios/me", "/api/v1/perfil/me"]) {
+    const response = await fetch(`${baseUrl}${path}`);
+    const body = await response.json();
+
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.get("www-authenticate"), "Bearer");
+    assert.equal(body.erro.codigo, "AUTENTICACAO_NECESSARIA");
+  }
 });
 
 test("GET /health/ready retorna indisponível quando o banco falha", async () => {

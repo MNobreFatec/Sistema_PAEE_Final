@@ -6,7 +6,7 @@ import { createHealthRouter } from "./health.routes.js";
 
 export function createRoutes(
   database: DatabaseProbe,
-  auth: Pick<AuthService, "login">,
+  auth: Pick<AuthService, "login" | "authenticateToken">,
 ) {
   const routes = Router();
 
