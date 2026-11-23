@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import type { Server } from "node:http";
 import express, { Router } from "express";
-import type { JwtSignOptions } from "jsonwebtoken";
+import type { SignOptions } from "jsonwebtoken";
 import jwt from "jsonwebtoken";
 import test from "node:test";
 import { ApiError } from "../src/errors/ApiError.js";
@@ -11,8 +11,8 @@ import { authenticate } from "../src/middlewares/authenticate.js";
 import { authorize } from "../src/middlewares/authorize.js";
 import type {
   UsuarioAuthRecord,
+  UsuarioAuthState,
   UsuarioAuthStore,
-  UsuarioPublico,
 } from "../src/models/Usuario.js";
 import type { TokenAuthenticator } from "../src/services/auth.service.js";
 import { AuthService, resolveAuthenticatedUser } from "../src/services/auth.service.js";
@@ -27,11 +27,18 @@ const authEnv = {
 const userId = "usr_d9428888-122b-4f4a-9b2d-3e6f4a123456";
 
 function createStore(
-  getUser: () => UsuarioPublico | null,
+  getUser: () => UsuarioAuthState | null,
 ): UsuarioAuthStore {
   return {
     async findAuthRecordByEmail(): Promise<UsuarioAuthRecord | null> {
       return null;
+    },
+    async findAuthRecordById(): Promise<UsuarioAuthRecord | null> {
+      return null;
+    },
+    async findAuthStateById(id) {
+      const user = getUser();
+      return user?.id === id ? user : null;
     },
     async findPublicById(id) {
       const user = getUser();
@@ -41,7 +48,7 @@ function createStore(
 }
 
 function createToken(
-  options: JwtSignOptions = {},
+  options: SignOptions = {},
   secret = authEnv.AUTH_JWT_SECRET,
 ): string {
   return jwt.sign(
@@ -101,16 +108,17 @@ async function startProtectedApp(
   };
 }
 
-const coordinator: UsuarioPublico = {
+const coordinator: UsuarioAuthState = {
   id: userId,
   email: "coordenador@example.invalid",
   nome: "Coordenação sintética",
   perfil: "COORDENADOR",
   ativo: true,
+  trocaSenhaObrigatoria: false,
 };
 
 test("token válido usa identidade e perfil atualizados do banco", async () => {
-  let currentUser: UsuarioPublico | null = coordinator;
+  let currentUser: UsuarioAuthState | null = coordinator;
   const auth = new AuthService(createStore(() => currentUser), authEnv);
   const app = await startProtectedApp(auth);
   const token = createToken();
@@ -221,6 +229,12 @@ test("erro de banco ao recarregar usuário propaga sem virar 401", async () => {
   const users: UsuarioAuthStore = {
     async findAuthRecordByEmail() {
       return null;
+    },
+    async findAuthRecordById() {
+      return null;
+    },
+    async findAuthStateById() {
+      throw databaseError;
     },
     async findPublicById() {
       throw databaseError;

@@ -3,18 +3,35 @@ import type { DatabaseProbe } from "./database/health.js";
 import { errorHandler } from "./middlewares/errorHandler.js";
 import { notFound } from "./middlewares/notFound.js";
 import type { AuthService } from "./services/auth.service.js";
+import type { UsuarioService } from "./services/usuario.service.js";
 import { createRoutes } from "./routes/index.js";
 
 export interface AppDependencies {
   database: DatabaseProbe;
   auth: Pick<AuthService, "login" | "authenticateToken">;
+  users: Pick<
+    UsuarioService,
+    | "getMe"
+    | "getProfile"
+    | "listUsers"
+    | "createUser"
+    | "updateUser"
+    | "setUserActive"
+    | "changeInitialPassword"
+  >;
 }
 
 export function createApp(dependencies: AppDependencies) {
   const app = express();
 
   app.use(express.json());
-  app.use(createRoutes(dependencies.database, dependencies.auth));
+  app.use(
+    createRoutes(
+      dependencies.database,
+      dependencies.auth,
+      dependencies.users,
+    ),
+  );
   app.use(notFound);
   app.use(errorHandler);
 

@@ -21,11 +21,13 @@ export interface LoginResponse {
   access_token: string;
   token_type: "bearer";
   usuario: UsuarioPublico;
+  troca_senha_obrigatoria: boolean;
 }
 
 export interface AuthenticatedUser {
   id: string;
   perfil: PerfilPaee;
+  trocaSenhaObrigatoria: boolean;
 }
 
 export interface TokenAuthenticator {
@@ -71,7 +73,7 @@ export async function resolveAuthenticatedUser(
     );
   }
 
-  const user = await users.findPublicById(subject);
+  const user = await users.findAuthStateById(subject);
   if (!user || !user.ativo) {
     throw new ApiError(
       401,
@@ -80,7 +82,11 @@ export async function resolveAuthenticatedUser(
     );
   }
 
-  return { id: user.id, perfil: user.perfil };
+  return {
+    id: user.id,
+    perfil: user.perfil,
+    trocaSenhaObrigatoria: user.trocaSenhaObrigatoria,
+  };
 }
 
 export function toUsuarioPublico(user: UsuarioAuthRecord): UsuarioPublico {
@@ -126,6 +132,7 @@ export class AuthService implements TokenAuthenticator {
       access_token: accessToken,
       token_type: "bearer",
       usuario: toUsuarioPublico(user),
+      troca_senha_obrigatoria: user.trocaSenhaObrigatoria,
     };
   }
 

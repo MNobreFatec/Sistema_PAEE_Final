@@ -19,7 +19,7 @@
 |---|---|---|---|
 | `tipos_usuario` | Perfis ALUNO, PROFESSOR, ASSISTENTE e COORDENADOR. | BIGINT identity | Referenciada por usuários. |
 | `categorias_deficiencia` | Categorias CEGO, SURDO, AUTISMO e INTELECTUAL. | BIGINT identity | Usuários-aluno, solicitações e relatórios. |
-| `usuarios` | Conta, senha, nome, telefone, perfil e estado ativo. | BIGINT identity | Tipo, criador opcional e registros de perfil. |
+| `usuarios` | Conta, senha, nome, telefone, perfil, estado ativo e exigência de troca da senha inicial. | BIGINT identity | Tipo, criador opcional e registros de perfil. |
 | `alunos` | Matrícula, curso, período e categoria. | BIGINT identity | Usuário um-a-um e solicitações/designações. |
 | `aspectos_avaliacao` | Dois aspectos por categoria. | BIGINT identity | Avaliações de relatório. |
 | `solicitacoes` | Chamado, motivo, autoria, categoria snapshot e estado. | BIGINT identity | Aluno, criador e um formulário. |
@@ -62,10 +62,11 @@
 
 ## Dados sensíveis
 
-Senha está somente em `senha_hash`. Nome, e-mail, telefone, matrícula, curso,
-período e categoria são dados pessoais e devem ser expostos somente pelo
-backend conforme perfil e escopo. Feedback guarda snapshot porque a conta pode
-alterar dados posteriormente.
+Senha está somente em `senha_hash`. Contas provisionadas pelo backend iniciam
+com `troca_senha_obrigatoria = TRUE` e só recebem acesso normal após a troca.
+Nome, e-mail, telefone, matrícula, curso, período e categoria são dados pessoais
+e devem ser expostos somente pelo backend conforme perfil e escopo. Feedback
+guarda snapshot porque a conta pode alterar dados posteriormente.
 
 Categorias são funcionais: CEGO, SURDO, AUTISMO e INTELECTUAL. Não guardar
 diagnóstico clínico detalhado sem necessidade aprovada.

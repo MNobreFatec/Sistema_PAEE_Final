@@ -3,6 +3,7 @@ import { loadEnv } from "./config/env.js";
 import { createDatabasePool } from "./database/pool.js";
 import { UsuarioRepository } from "./repositories/usuario.repository.js";
 import { AuthService } from "./services/auth.service.js";
+import { UsuarioService } from "./services/usuario.service.js";
 
 const env = loadEnv();
 const database = createDatabasePool({
@@ -10,7 +11,8 @@ const database = createDatabasePool({
 });
 const users = new UsuarioRepository(database);
 const auth = new AuthService(users, env);
-const app = createApp({ database, auth });
+const userService = new UsuarioService(users);
+const app = createApp({ database, auth, users: userService });
 const server = app.listen(env.PORT);
 
 server.on("listening", () => {

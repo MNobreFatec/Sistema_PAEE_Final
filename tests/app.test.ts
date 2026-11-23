@@ -7,6 +7,12 @@ import { createApp } from "../src/app.js";
 let server: Server;
 let baseUrl: string;
 let databaseAvailable = true;
+let meRequestedId: string | undefined;
+let listUsersCalls = 0;
+let passwordChangeRequired = false;
+
+const alunoId = "usr_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const coordenadorId = "usr_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
 before(async () => {
   const database = {
@@ -20,11 +26,56 @@ before(async () => {
     async login() {
       throw new Error("Login não esperado neste teste.");
     },
-    async authenticateToken() {
-      throw new Error("Autenticação não esperada neste teste.");
+    async authenticateToken(token: string) {
+      if (token === "aluno-token") {
+        return {
+          id: alunoId,
+          perfil: "ALUNO" as const,
+          trocaSenhaObrigatoria: passwordChangeRequired,
+        };
+      }
+      if (token === "coordenador-token") {
+        return {
+          id: coordenadorId,
+          perfil: "COORDENADOR" as const,
+          trocaSenhaObrigatoria: false,
+        };
+      }
+      throw new Error("Token de teste não esperado.");
     },
   };
-  server = createApp({ database, auth }).listen(0);
+  const users = {
+    async getMe(id: string) {
+      meRequestedId = id;
+      return {
+        id,
+        email: "usuario@exemplo.edu.br",
+        nome: "Usuário de teste",
+        perfil: id === coordenadorId ? "COORDENADOR" as const : "ALUNO" as const,
+        ativo: true,
+      };
+    },
+    async getProfile() {
+      throw new Error("Consulta de perfil não esperada neste teste.");
+    },
+    async listUsers() {
+      listUsersCalls += 1;
+      return [];
+    },
+    async createUser() {
+      throw new Error("Criação de usuário não esperada neste teste.");
+    },
+    async updateUser() {
+      throw new Error("Atualização de usuário não esperada neste teste.");
+    },
+    async setUserActive() {
+      throw new Error("Alteração de estado não esperada neste teste.");
+    },
+    async changeInitialPassword() {
+      passwordChangeRequired = false;
+    },
+  };
+  server = createApp({ database, auth, users }).listen(0);
   await once(server, "listening");
 
   const address = server.address();
@@ -68,6 +119,75 @@ test("rotas de usuários e perfil exigem autenticação", async () => {
     assert.equal(response.headers.get("www-authenticate"), "Bearer");
     assert.equal(body.erro.codigo, "AUTENTICACAO_NECESSARIA");
   }
+});
+
+test("GET /usuarios/me usa a identidade autenticada, não um ID da query", async () => {
+  const response = await fetch(
+    `${baseUrl}/api/v1/usuarios/me?userId=${coordenadorId}`,
+    { headers: { Authorization: "Bearer aluno-token" } },
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.id, alunoId);
+  assert.equal(meRequestedId, alunoId);
+});
+
+test("rotas administrativas exigem o perfil de coordenador", async () => {
+  const forbidden = await fetch(`${baseUrl}/api/v1/usuarios`, {
+    headers: { Authorization: "Bearer aluno-token" },
+  });
+  const forbiddenBody = await forbidden.json();
+
+  assert.equal(forbidden.status, 403);
+  assert.equal(forbiddenBody.erro.codigo, "PERMISSAO_NEGADA");
+  assert.equal(listUsersCalls, 0);
+
+  const allowed = await fetch(`${baseUrl}/api/v1/usuarios`, {
+    headers: { Authorization: "Bearer coordenador-token" },
+  });
+  assert.equal(allowed.status, 200);
+  assert.deepEqual(await allowed.json(), []);
+  assert.equal(listUsersCalls, 1);
+});
+
+test("senha inicial restringe a sessão até a troca ser concluída", async () => {
+  passwordChangeRequired = true;
+
+  const blocked = await fetch(`${baseUrl}/api/v1/usuarios/me`, {
+    headers: { Authorization: "Bearer aluno-token" },
+  });
+  assert.equal(blocked.status, 403);
+  assert.equal(
+    (await blocked.json()).erro.codigo,
+    "TROCA_SENHA_OBRIGATORIA",
+  );
+
+  const changed = await fetch(
+    `${baseUrl}/api/v1/usuarios/me/trocar-senha-inicial`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer aluno-token",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        senha_atual: "senha-temporaria",
+        nova_senha: "senha-nova-segura-123",
+      }),
+    },
+  );
+  assert.equal(changed.status, 200);
+  assert.equal(
+    (await changed.json()).troca_senha_obrigatoria,
+    false,
+  );
+
+  const allowed = await fetch(`${baseUrl}/api/v1/usuarios/me`, {
+    headers: { Authorization: "Bearer aluno-token" },
+  });
+  assert.equal(allowed.status, 200);
+  assert.equal(passwordChangeRequired, false);
 });
 
 test("GET /health/ready retorna indisponível quando o banco falha", async () => {

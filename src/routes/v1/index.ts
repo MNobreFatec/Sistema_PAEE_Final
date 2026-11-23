@@ -1,14 +1,35 @@
 import { Router } from "express";
 import { authenticate } from "../../middlewares/authenticate.js";
+import { requirePasswordChangeComplete } from "../../middlewares/passwordChange.js";
 import type { AuthService } from "../../services/auth.service.js";
+import type { UsuarioService } from "../../services/usuario.service.js";
+import { createUsuarioController } from "../../controllers/usuario.controller.js";
 import { createAuthRouter } from "../auth.routes.js";
+import { createUsuarioRouter } from "../usuario.routes.js";
 
 export function createApiV1Router(
   auth: Pick<AuthService, "login" | "authenticateToken">,
+  users: Pick<
+    UsuarioService,
+    | "getMe"
+    | "getProfile"
+    | "listUsers"
+    | "createUser"
+    | "updateUser"
+    | "setUserActive"
+    | "changeInitialPassword"
+  >,
 ) {
   const router = Router();
+  const userController = createUsuarioController(users);
+
   router.use("/auth", createAuthRouter(auth));
-  router.use("/usuarios", authenticate(auth));
-  router.use("/perfil", authenticate(auth));
+  router.use("/usuarios", createUsuarioRouter(users, auth));
+  router.get(
+    "/perfil/me",
+    authenticate(auth),
+    requirePasswordChangeComplete(),
+    userController.profileMe,
+  );
   return router;
 }

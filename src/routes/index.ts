@@ -1,17 +1,28 @@
 import { Router } from "express";
 import type { DatabaseProbe } from "../database/health.js";
 import type { AuthService } from "../services/auth.service.js";
+import type { UsuarioService } from "../services/usuario.service.js";
 import { createApiV1Router } from "./v1/index.js";
 import { createHealthRouter } from "./health.routes.js";
 
 export function createRoutes(
   database: DatabaseProbe,
   auth: Pick<AuthService, "login" | "authenticateToken">,
+  users: Pick<
+    UsuarioService,
+    | "getMe"
+    | "getProfile"
+    | "listUsers"
+    | "createUser"
+    | "updateUser"
+    | "setUserActive"
+    | "changeInitialPassword"
+  >,
 ) {
   const routes = Router();
 
   routes.use("/health", createHealthRouter(database));
-  routes.use("/api/v1", createApiV1Router(auth));
+  routes.use("/api/v1", createApiV1Router(auth, users));
 
   return routes;
 }

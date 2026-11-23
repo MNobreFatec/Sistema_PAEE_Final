@@ -39,6 +39,7 @@ function createUser(
     perfil: "ALUNO",
     ativo: true,
     senhaHash,
+    trocaSenhaObrigatoria: false,
     ...overrides,
   };
 }
@@ -51,6 +52,23 @@ function createStore(
     async findAuthRecordByEmail(email) {
       onLookup?.(email);
       return user;
+    },
+    async findAuthRecordById(id) {
+      return user?.id === id ? user : null;
+    },
+    async findAuthStateById(id) {
+      if (!user || user.id !== id) {
+        return null;
+      }
+
+      return {
+        id: user.id,
+        email: user.email,
+        nome: user.nome,
+        perfil: user.perfil,
+        ativo: user.ativo,
+        trocaSenhaObrigatoria: user.trocaSenhaObrigatoria,
+      };
     },
     async findPublicById(id) {
       if (!user || user.id !== id) {
@@ -75,7 +93,30 @@ async function startApp(auth: AuthService): Promise<{
   const database = {
     async query() {},
   };
-  const server: Server = createApp({ database, auth }).listen(0);
+  const users = {
+    async getMe() {
+      throw new Error("Consulta de usuário não esperada neste teste.");
+    },
+    async getProfile() {
+      throw new Error("Consulta de perfil não esperada neste teste.");
+    },
+    async listUsers() {
+      throw new Error("Listagem de usuários não esperada neste teste.");
+    },
+    async createUser() {
+      throw new Error("Criação de usuário não esperada neste teste.");
+    },
+    async updateUser() {
+      throw new Error("Atualização de usuário não esperada neste teste.");
+    },
+    async setUserActive() {
+      throw new Error("Alteração de estado não esperada neste teste.");
+    },
+    async changeInitialPassword() {
+      throw new Error("Troca de senha não esperada neste teste.");
+    },
+  };
+  const server: Server = createApp({ database, auth, users }).listen(0);
   await once(server, "listening");
 
   const address = server.address();
@@ -117,6 +158,7 @@ test("login assina JWT com claims esperadas e retorna somente dados públicos", 
   assert.equal(verified.aud, authEnv.AUTH_JWT_AUDIENCE);
   assert.equal(typeof verified.exp, "number");
   assert.equal(result.token_type, "bearer");
+  assert.equal(result.troca_senha_obrigatoria, false);
   assert.deepEqual(result.usuario, {
     id: user.id,
     email: user.email,
@@ -126,6 +168,16 @@ test("login assina JWT com claims esperadas e retorna somente dados públicos", 
   });
   assert.equal("senhaHash" in result.usuario, false);
   assert.equal("email" in verified, false);
+});
+
+test("login identifica conta provisionada com senha temporária", async () => {
+  const senhaHash = await bcrypt.hash(password, 4);
+  const user = createUser(senhaHash, { trocaSenhaObrigatoria: true });
+  const auth = new AuthService(createStore(user), authEnv);
+
+  const result = await auth.login(user.email, password);
+
+  assert.equal(result.troca_senha_obrigatoria, true);
 });
 
 test("senha incorreta e conta inativa retornam erro genérico", async () => {
@@ -164,6 +216,12 @@ test("falhas do repositório não são mascaradas como credenciais inválidas", 
   const databaseError = new Error("Falha sintética de conexão.");
   const users: UsuarioAuthStore = {
     async findAuthRecordByEmail() {
+      throw databaseError;
+    },
+    async findAuthRecordById() {
+      throw databaseError;
+    },
+    async findAuthStateById() {
       throw databaseError;
     },
     async findPublicById() {

@@ -17,12 +17,18 @@ const senhaSchema = z.string().superRefine((value, context) => {
     });
   }
 });
+const senhaAtualSchema = z.string().min(1).superRefine((value, context) => {
+  if (Buffer.byteLength(value, "utf8") > 72) {
+    context.addIssue({
+      code: "custom",
+      message: "A senha excede o limite aceito.",
+    });
+  }
+});
 const dadosComunsSchema = {
   nome: z.string().trim().min(1).max(160),
   email: emailSchema,
   senha: senhaSchema,
-  curso: z.string().trim().max(160).optional(),
-  periodo: z.string().trim().max(80).optional(),
   telefone: z.string().trim().max(32).optional(),
 };
 const categoriaSchema = z.enum([
@@ -39,6 +45,8 @@ export const criarUsuarioSchema = z.discriminatedUnion("perfil", [
       perfil: z.literal("ALUNO"),
       matricula: z.string().trim().min(1).max(80),
       categoria_deficiencia: categoriaSchema,
+      curso: z.string().trim().max(160).optional(),
+      periodo: z.string().trim().max(80).optional(),
     })
     .strict(),
   z
@@ -66,5 +74,19 @@ export const atualizarUsuarioSchema = z
     message: "Informe ao menos um campo permitido.",
   });
 
+export const trocarSenhaInicialSchema = z
+  .object({
+    senha_atual: senhaAtualSchema,
+    nova_senha: senhaSchema,
+  })
+  .strict()
+  .refine((value) => value.senha_atual !== value.nova_senha, {
+    path: ["nova_senha"],
+    message: "A nova senha deve ser diferente da senha temporária.",
+  });
+
 export type CriarUsuarioInput = z.infer<typeof criarUsuarioSchema>;
 export type AtualizarUsuarioInput = z.infer<typeof atualizarUsuarioSchema>;
+export type TrocarSenhaInicialInput = z.infer<
+  typeof trocarSenhaInicialSchema
+>;
