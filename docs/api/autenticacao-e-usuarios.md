@@ -28,6 +28,7 @@ Os códigos públicos são `ALUNO`, `ASSISTENTE`, `COORDENADOR` e `PROFESSOR`. O
 {
   "access_token": "<token-de-teste>",
   "token_type": "bearer",
+  "troca_senha_obrigatoria": false,
   "usuario": {
     "id": "usr_123",
     "email": "aluno@exemplo.edu.br",
@@ -38,6 +39,8 @@ Os códigos públicos são `ALUNO`, `ASSISTENTE`, `COORDENADOR` e `PROFESSOR`. O
 ```
 
 O backend emite JWT assinado com HS256 e validade de 60 minutos. A claim `sub` contém o ID público opaco `usr_` da conta; o backend resolve esse ID para a chave interna. O cliente envia `Authorization: Bearer <access_token>` e o guarda apenas em `sessionStorage`; não há refresh token nem endpoint de logout/revogação nesta versão. Remover o token do navegador encerra a sessão naquele navegador, mas não invalida uma cópia já emitida. Cada requisição revalida a conta; desativar a conta bloqueia imediatamente o token. Trocar a senha não revoga tokens emitidos, que expiram em até 60 minutos. O token não deve conter senha, hash ou dados pessoais desnecessários.
+
+Quando `troca_senha_obrigatoria` for `true`, o token fica limitado à troca da senha inicial. As demais rotas autenticadas retornam `403` até a troca ser concluída.
 
 **Erros:** `400` corpo inválido; `401` credenciais inválidas ou conta inativa, com mensagem genérica que não permita distinguir e-mail inexistente de senha incorreta; `503` autenticação/banco indisponível; `500` falha inesperada sem detalhes internos.
 
@@ -95,9 +98,10 @@ Todas as operações abaixo exigem perfil `COORDENADOR`. A primeira conta de coo
 
 **Objetivo:** criar uma conta.
 
-**Payload:** `nome`, `email`, `senha`, `perfil`; aluno também exige `matricula` e `categoria_deficiencia`. `curso`, `periodo` e `telefone` são opcionais. E-mail é aparado/normalizado para minúsculas; matrícula é aparada e única entre alunos; categoria só aceita os quatro códigos acima. A conta é criada ativa. A senha segue a política definida no login.
+**Payload:** `nome`, `email`, `senha`, `perfil`; aluno também exige `matricula` e `categoria_deficiencia`. `curso`, `periodo` e `telefone` são opcionais. E-mail é aparado/normalizado para minúsculas; matrícula é aparada e única entre alunos; categoria só aceita os quatro códigos acima. A conta é criada ativa com `troca_senha_obrigatoria = true`; a senha informada é temporária e nunca é devolvida.
 
-**Resposta `201`:** usuário público, sem senha/hash.
+**Resposta `201`:** usuário público, sem senha/hash. A senha temporária deve ser
+entregue ao usuário por um canal seguro fora da resposta da API.
 
 **Erros:** `400` entrada inválida; `401`; `403`; `409` e-mail/matrícula duplicados.
 
@@ -118,6 +122,29 @@ Não permitir que o coordenador altere os próprios privilégios por conveniênc
 ### `POST /api/v1/usuarios/:id/desativar` e `POST /api/v1/usuarios/:id/reativar`
 
 Desativar bloqueia login e tokens existentes; reativar permite novo login. Ambas retornam o DTO público atualizado e seguem as mesmas regras de acesso, `404` e proteção do último coordenador ativo.
+
+### `POST /api/v1/usuarios/me/trocar-senha-inicial`
+
+**Acesso:** usuário autenticado cuja conta exige troca de senha inicial.
+**Objetivo:** substituir a senha temporária antes de liberar o restante da API.
+
+**Payload:**
+
+```json
+{
+  "senha_atual": "senha-temporaria",
+  "nova_senha": "nova-senha-com-12-caracteres"
+}
+```
+
+Após validar a senha atual e gravar o novo hash, o backend limpa
+`troca_senha_obrigatoria`. A resposta confirma a troca; o mesmo token passa a
+ser aceito nas demais rotas. O evento é auditado sem armazenar senhas.
+Redefinições administrativas também voltam a exigir troca no próximo acesso.
+
+**Erros:** `400` entrada inválida ou senha atual incorreta; `401` token inválido;
+`403` tentativa de acessar outro recurso antes da troca; `409` conta não exige
+mais troca ou foi atualizada concorrentemente.
 
 ## Alunos e auditoria
 

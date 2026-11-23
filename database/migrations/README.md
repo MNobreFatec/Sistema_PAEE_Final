@@ -10,15 +10,19 @@ Não usar credenciais reais ou dados institucionais neste ambiente.
 
 1. Confirmar que o projeto de desenvolvimento está vazio.
 2. Confirmar que a extensão ou função `gen_random_uuid()` está disponível.
-3. Revisar `001_initial_schema.sql` e compará-lo com `database/schema/data-model.md`.
-4. Executar `001_initial_schema.sql` uma única vez pelo SQL Editor ou pelo
-   mecanismo de migrations escolhido pela equipe.
+3. Revisar `001_initial_schema.sql`, `002_troca_senha_obrigatoria.sql` e compará-los
+   com `database/schema/data-model.md`.
+4. Executar `001_initial_schema.sql` e depois `002_troca_senha_obrigatoria.sql`
+   pelo SQL Editor ou pelo mecanismo de migrations escolhido pela equipe.
 5. Conferir tabelas, foreign keys, índices, constraints, seeds, RLS e revogação
    das roles `anon` e `authenticated`.
 6. Registrar em qual projeto e em qual data a migration foi aplicada.
 
 Esta migration não cria usuários, não importa o JSON legado e não cria bucket
 de Storage. Ela cria o banco relacional base e os dados de referência.
+O provisionamento da primeira conta de coordenação permanece manual; a conta
+deve ser criada com `troca_senha_obrigatoria = TRUE` para seguir a política de
+troca no primeiro acesso.
 
 ## Próximas alterações
 
@@ -84,7 +88,8 @@ Antes da primeira aplicação real no ambiente isolado:
 
 1. Confirme o nome do projeto Supabase.
 2. Confirme que o banco está vazio e separado de dados reais.
-3. Aplique somente `001_initial_schema.sql`.
+3. Aplique `001_initial_schema.sql` e, em seguida,
+   `002_troca_senha_obrigatoria.sql`.
 4. Confira tabelas, colunas, tipos, FKs, índices, constraints, seeds, RLS e
    revogações das roles `anon` e `authenticated`.
 5. Execute o teste integrado com a variável opt-in.
