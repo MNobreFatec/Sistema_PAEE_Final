@@ -14,3 +14,18 @@ export interface CriarDesignacaoInput {
   dataInicio: string;
   dataFim?: string | null;
 }
+
+export type DesignacaoCriada = Omit<Designacao, "criadoPor">;
+
+export interface DesignacaoListaItem extends DesignacaoCriada {
+  alunoNome: string;
+  matricula: string;
+  assistenteNome: string;
+}
+
+export interface AlunoDesignado {
+  id: string;
+  matricula: string;
+  nome: string;
+  categoriaFuncional: string;
+}

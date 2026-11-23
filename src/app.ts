@@ -2,6 +2,7 @@ import express from "express";
 import type { DatabaseProbe } from "./database/health.js";
 import { errorHandler } from "./middlewares/errorHandler.js";
 import { notFound } from "./middlewares/notFound.js";
+import type { DesignacaoServicePort } from "./services/designacao.service.js";
 import type { AuthService } from "./services/auth.service.js";
 import type { SolicitacaoService } from "./services/solicitacao.service.js";
 import type { UsuarioService } from "./services/usuario.service.js";
@@ -24,6 +25,7 @@ export interface AppDependencies {
     SolicitacaoService,
     "criar" | "listar" | "obter" | "listarHistorico" | "alterarStatus"
   >;
+  designacoes: DesignacaoServicePort;
 }
 
 export function createApp(dependencies: AppDependencies) {
@@ -36,6 +38,7 @@ export function createApp(dependencies: AppDependencies) {
       dependencies.auth,
       dependencies.users,
       dependencies.solicitacoes,
+      dependencies.designacoes,
     ),
   );
   app.use(notFound);

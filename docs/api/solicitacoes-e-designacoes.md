@@ -127,14 +127,27 @@ O corpo contém somente o destino permitido. A API valida a transição consider
 
 `aluno_id` e `assistente_id` são IDs públicos opacos. `data_fim` pode ser `null` ou omitida para designação sem término. As datas inicial e final são inclusivas e usam `YYYY-MM-DD`; a final, quando presente, não pode anteceder a inicial. Não pode haver sobreposição para o mesmo aluno, mesmo que o assistente seja diferente. O ator criador é derivado da sessão.
 
-**Resposta `201`:** designação criada com ID opaco, IDs públicos dos envolvidos e datas.
+**Resposta `201`:**
 
-**Erros:** `400` formato/período inválido; `401`; `403`; `404` aluno ou assistente inexistente/inativo; `409` período sobreposto para o aluno.
+```json
+{
+  "id": "des_11111111-1111-4111-8111-111111111111",
+  "aluno_id": "alu_22222222-2222-4222-8222-222222222222",
+  "assistente_id": "usr_33333333-3333-4333-8333-333333333333",
+  "data_inicio": "2026-02-01",
+  "data_fim": "2026-06-30",
+  "criado_em": "2026-01-15T10:30:00-03:00"
+}
+```
+
+O criador é derivado da sessão e não aparece como campo gravável ou identificador interno. A criação verifica os papéis e estados ativos no banco, bloqueia o aluno dentro da transação e recusa sobreposição inclusiva para o mesmo aluno, mesmo quando o assistente é diferente.
+
+**Erros:** `400 VALIDACAO_ERRO` para formato/período inválido; `401`; `403 PERMISSAO_NEGADA`; `404 ALUNO_NAO_ENCONTRADO` ou `ASSISTENTE_NAO_ENCONTRADO` para registro inexistente, inativo ou de perfil incompatível; `409 DESIGNACAO_CONFLITANTE` para período sobreposto.
 
 ## `GET /api/v1/designacoes`
 
 **Acesso:** coordenação.
-**Resposta `200`:** todas as designações, com datas e identificadores públicos, ordenadas da mais recente para a mais antiga. Sem filtros ou paginação nesta versão.
+**Resposta `200`:** todas as designações, com ID público da designação, IDs públicos e nomes do aluno e assistente, matrícula e datas, ordenadas da mais recente para a mais antiga. Sem filtros ou paginação nesta versão.
 
 **Erros:** `401`; `403`.
 
@@ -143,7 +156,7 @@ O corpo contém somente o destino permitido. A API valida a transição consider
 **Acesso:** assistente.
 **Objetivo:** fornecer os alunos ativos atualmente designados ao assistente autenticado, para criação de formulários e relatórios.
 
-**Resposta `200`:** lista de alunos autorizados com ID público, matrícula para identificação operacional, nome e categoria funcional. A matrícula não concede acesso por si só.
+**Resposta `200`:** lista de alunos autorizados com ID público, matrícula para identificação operacional, nome e categoria funcional. Inclui somente alunos e assistentes ativos em designações vigentes no dia atual, filtrados pelo ID do assistente autenticado; parâmetros de cliente não ampliam o escopo. A matrícula não concede acesso por si só.
 
 **Erros:** `401`; `403`.
 

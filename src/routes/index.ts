@@ -1,5 +1,6 @@
 import { Router } from "express";
 import type { DatabaseProbe } from "../database/health.js";
+import type { DesignacaoServicePort } from "../services/designacao.service.js";
 import type { AuthService } from "../services/auth.service.js";
 import type { SolicitacaoService } from "../services/solicitacao.service.js";
 import type { UsuarioService } from "../services/usuario.service.js";
@@ -23,11 +24,15 @@ export function createRoutes(
     SolicitacaoService,
     "criar" | "listar" | "obter" | "listarHistorico" | "alterarStatus"
   >,
+  designacoes: DesignacaoServicePort,
 ) {
   const routes = Router();
 
   routes.use("/health", createHealthRouter(database));
-  routes.use("/api/v1", createApiV1Router(auth, users, solicitacoes));
+  routes.use(
+    "/api/v1",
+    createApiV1Router(auth, users, solicitacoes, designacoes),
+  );
 
   return routes;
 }

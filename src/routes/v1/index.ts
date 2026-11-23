@@ -1,4 +1,5 @@
 import { Router } from "express";
+import type { DesignacaoServicePort } from "../../services/designacao.service.js";
 import { authenticate } from "../../middlewares/authenticate.js";
 import { requirePasswordChangeComplete } from "../../middlewares/passwordChange.js";
 import type { AuthService } from "../../services/auth.service.js";
@@ -6,6 +7,7 @@ import type { SolicitacaoService } from "../../services/solicitacao.service.js";
 import type { UsuarioService } from "../../services/usuario.service.js";
 import { createUsuarioController } from "../../controllers/usuario.controller.js";
 import { createAuthRouter } from "../auth.routes.js";
+import { createDesignacaoRouter } from "../designacao.routes.js";
 import { createSolicitacaoRouter } from "../solicitacao.routes.js";
 import { createUsuarioRouter } from "../usuario.routes.js";
 
@@ -25,6 +27,7 @@ export function createApiV1Router(
     SolicitacaoService,
     "criar" | "listar" | "obter" | "listarHistorico" | "alterarStatus"
   >,
+  designacoes: DesignacaoServicePort,
 ) {
   const router = Router();
   const userController = createUsuarioController(users);
@@ -32,6 +35,7 @@ export function createApiV1Router(
   router.use("/auth", createAuthRouter(auth));
   router.use("/usuarios", createUsuarioRouter(users, auth));
   router.use(createSolicitacaoRouter(solicitacoes, auth));
+  router.use(createDesignacaoRouter(designacoes, auth));
   router.get(
     "/perfil/me",
     authenticate(auth),
