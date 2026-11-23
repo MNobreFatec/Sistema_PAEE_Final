@@ -21,6 +21,15 @@ const envSchema = z.object({
     .default("development"),
   PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
   DATABASE_URL: databaseUrlSchema,
+  AUTH_JWT_SECRET: z.string().min(32),
+  AUTH_JWT_ISSUER: z.string().min(1).default("paee-api"),
+  AUTH_JWT_AUDIENCE: z.string().min(1).default("paee-client"),
+  AUTH_JWT_EXPIRES_IN_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(60)
+    .max(86_400)
+    .default(3_600),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;
