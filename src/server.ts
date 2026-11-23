@@ -1,18 +1,27 @@
 import { createApp } from "./app.js";
 import { loadEnv } from "./config/env.js";
 import { createDatabasePool } from "./database/pool.js";
+import { SolicitacaoRepository } from "./repositories/solicitacao.repository.js";
 import { UsuarioRepository } from "./repositories/usuario.repository.js";
 import { AuthService } from "./services/auth.service.js";
+import { SolicitacaoService } from "./services/solicitacao.service.js";
 import { UsuarioService } from "./services/usuario.service.js";
 
 const env = loadEnv();
 const database = createDatabasePool({
   connectionString: env.DATABASE_URL,
 });
+const solicitacoesRepository = new SolicitacaoRepository(database);
 const users = new UsuarioRepository(database);
 const auth = new AuthService(users, env);
+const solicitacoes = new SolicitacaoService(solicitacoesRepository);
 const userService = new UsuarioService(users);
-const app = createApp({ database, auth, users: userService });
+const app = createApp({
+  database,
+  auth,
+  users: userService,
+  solicitacoes,
+});
 const server = app.listen(env.PORT);
 
 server.on("listening", () => {

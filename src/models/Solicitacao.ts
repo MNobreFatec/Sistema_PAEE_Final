@@ -10,6 +10,10 @@ export const STATUS_SOLICITACAO = [
 
 export type StatusSolicitacao = (typeof STATUS_SOLICITACAO)[number];
 
+export function isStatusSolicitacao(value: string): value is StatusSolicitacao {
+  return STATUS_SOLICITACAO.some((status) => status === value);
+}
+
 export const TRANSICOES_SOLICITACAO: Record<
   StatusSolicitacao,
   readonly StatusSolicitacao[]
@@ -31,5 +35,27 @@ export interface Solicitacao {
   motivo: string;
   status: StatusSolicitacao;
   criadoEm: string;
+  atualizadoEm: string;
+}
+
+export interface SolicitacaoListaItem {
+  id: string;
+  alunoId: string;
+  alunoNome: string;
+  matricula: string;
+  categoriaFuncional: string;
+  motivo: string;
+  status: StatusSolicitacao;
+  criadoEm: string;
+  atualizadoEm: string;
+}
+
+export interface SolicitacaoDetalhe extends SolicitacaoListaItem {
+  formularioId: string;
+}
+
+export interface StatusSolicitacaoAtualizado {
+  id: string;
+  status: StatusSolicitacao;
   atualizadoEm: string;
 }

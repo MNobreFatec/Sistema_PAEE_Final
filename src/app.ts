@@ -3,6 +3,7 @@ import type { DatabaseProbe } from "./database/health.js";
 import { errorHandler } from "./middlewares/errorHandler.js";
 import { notFound } from "./middlewares/notFound.js";
 import type { AuthService } from "./services/auth.service.js";
+import type { SolicitacaoService } from "./services/solicitacao.service.js";
 import type { UsuarioService } from "./services/usuario.service.js";
 import { createRoutes } from "./routes/index.js";
 
@@ -19,6 +20,10 @@ export interface AppDependencies {
     | "setUserActive"
     | "changeInitialPassword"
   >;
+  solicitacoes: Pick<
+    SolicitacaoService,
+    "criar" | "listar" | "obter" | "listarHistorico" | "alterarStatus"
+  >;
 }
 
 export function createApp(dependencies: AppDependencies) {
@@ -30,6 +35,7 @@ export function createApp(dependencies: AppDependencies) {
       dependencies.database,
       dependencies.auth,
       dependencies.users,
+      dependencies.solicitacoes,
     ),
   );
   app.use(notFound);

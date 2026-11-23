@@ -1,6 +1,39 @@
 import { ApiError } from "../errors/ApiError.js";
+import type { StatusSolicitacao } from "../models/Solicitacao.js";
+import { TRANSICOES_SOLICITACAO } from "../models/Solicitacao.js";
+import type { PerfilPaee } from "../models/Usuario.js";
 import type { CriarSolicitacaoInput } from "../schemas/solicitacao.schema.js";
 import type { SolicitacaoStore } from "../repositories/solicitacao.repository.js";
+
+export interface SolicitacaoAtor {
+  id: string;
+  perfil: PerfilPaee;
+}
+
+const transicoesAutomaticas = new Set<StatusSolicitacao>([
+  "AGUARDANDO_ASSINATURAS",
+  "APROVADA",
+]);
+
+function exigirAcessoConsulta(perfil: PerfilPaee): void {
+  if (perfil !== "ALUNO" && perfil !== "COORDENADOR") {
+    throw new ApiError(
+      403,
+      "PERMISSAO_NEGADA",
+      "Acesso não permitido.",
+    );
+  }
+}
+
+function exigirCoordenador(perfil: PerfilPaee): void {
+  if (perfil !== "COORDENADOR") {
+    throw new ApiError(
+      403,
+      "PERMISSAO_NEGADA",
+      "Acesso não permitido.",
+    );
+  }
+}
 
 export class SolicitacaoService {
   constructor(private readonly repository: SolicitacaoStore) {}
@@ -21,5 +54,84 @@ export class SolicitacaoService {
       categoriaId: aluno.categoriaId,
       motivo: input.motivo,
     });
+  }
+
+  async listar(ator: SolicitacaoAtor) {
+    exigirAcessoConsulta(ator.perfil);
+    return this.repository.listForUser(ator.id, ator.perfil);
+  }
+
+  async obter(solicitacaoId: string, ator: SolicitacaoAtor) {
+    exigirAcessoConsulta(ator.perfil);
+    const solicitacao = await this.repository.findById(
+      solicitacaoId,
+      ator.id,
+      ator.perfil,
+    );
+    if (!solicitacao) {
+      throw new ApiError(
+        404,
+        "SOLICITACAO_NAO_ENCONTRADA",
+        "Solicitação não encontrada.",
+      );
+    }
+
+    return solicitacao;
+  }
+
+  async listarHistorico(alunoId: string, ator: SolicitacaoAtor) {
+    exigirCoordenador(ator.perfil);
+    const history = await this.repository.listStudentHistory(alunoId);
+    if (!history) {
+      throw new ApiError(
+        404,
+        "ALUNO_NAO_ENCONTRADO",
+        "Aluno não encontrado.",
+      );
+    }
+
+    return history;
+  }
+
+  async alterarStatus(
+    solicitacaoId: string,
+    novoStatus: StatusSolicitacao,
+    ator: SolicitacaoAtor,
+  ) {
+    exigirCoordenador(ator.perfil);
+    if (transicoesAutomaticas.has(novoStatus)) {
+      throw new ApiError(
+        409,
+        "TRANSICAO_RESERVADA",
+        "Esta transição depende do fluxo de formulário e assinatura.",
+      );
+    }
+
+    const statusAtual = await this.repository.findStatusForUser(
+      solicitacaoId,
+      ator.id,
+      ator.perfil,
+    );
+    if (!statusAtual) {
+      throw new ApiError(
+        404,
+        "SOLICITACAO_NAO_ENCONTRADA",
+        "Solicitação não encontrada.",
+      );
+    }
+    if (!TRANSICOES_SOLICITACAO[statusAtual].includes(novoStatus)) {
+      throw new ApiError(
+        409,
+        "TRANSICAO_INVALIDA",
+        "A solicitação não pode assumir esse estado a partir da situação atual.",
+      );
+    }
+
+    return this.repository.changeStatus(
+      solicitacaoId,
+      statusAtual,
+      novoStatus,
+      ator.id,
+    );
   }
 }

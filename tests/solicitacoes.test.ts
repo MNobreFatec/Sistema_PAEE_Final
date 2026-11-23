@@ -6,6 +6,7 @@ import {
   TRANSICOES_SOLICITACAO,
   type StatusSolicitacao,
 } from "../src/models/Solicitacao.js";
+import { ApiError } from "../src/errors/ApiError.js";
 import {
   SolicitacaoRepository,
   type SolicitacaoDatabasePool,
@@ -47,6 +48,32 @@ function createSolicitacaoPool(
     },
     async connect() {
       return client;
+    },
+  };
+}
+
+function unusedConsultaMethods() {
+  return {
+    async findAlunoSolicitante() {
+      return null;
+    },
+    async createSolicitacaoWithInitialForm() {
+      throw new Error("Criação de solicitação não esperada neste teste.");
+    },
+    async listForUser() {
+      return [];
+    },
+    async findById() {
+      return null;
+    },
+    async listStudentHistory() {
+      return null;
+    },
+    async findStatusForUser() {
+      return null;
+    },
+    async changeStatus() {
+      throw new Error("Atualização de status não esperada neste teste.");
     },
   };
 }
@@ -167,6 +194,147 @@ test("repositório não consulta perfil com identificador público inválido", a
   assert.equal(queryCount, 0);
 });
 
+test("repositório filtra listagem do aluno no SQL e projeta IDs públicos", async () => {
+  const queries: Array<{ text: string; values: unknown[] | undefined }> = [];
+  const repository = new SolicitacaoRepository(
+    createSolicitacaoPool(
+      async (text, values) => {
+        queries.push({ text, values });
+        return [
+          {
+            solicitacao_public_id: "11111111-1111-4111-8111-111111111111",
+            aluno_public_id: "22222222-2222-4222-8222-222222222222",
+            aluno_nome: "Aluno de teste",
+            matricula: "PAEE-017",
+            categoria_funcional: "AUTISMO",
+            motivo: "Apoio nas atividades",
+            status: "ABERTA",
+            criado_em: new Date("2026-11-23T12:00:00.000Z"),
+            atualizado_em: new Date("2026-11-23T12:00:00.000Z"),
+          },
+        ];
+      },
+      async () => {
+        throw new Error("Conexão transacional não esperada neste teste.");
+      },
+    ),
+  );
+
+  const results = await repository.listForUser(
+    "usr_d9428888-122b-4f4a-9b2d-3e6f4a123456",
+    "ALUNO",
+  );
+
+  assert.deepEqual(results, [
+    {
+      id: "sol_11111111-1111-4111-8111-111111111111",
+      alunoId: "alu_22222222-2222-4222-8222-222222222222",
+      alunoNome: "Aluno de teste",
+      matricula: "PAEE-017",
+      categoriaFuncional: "AUTISMO",
+      motivo: "Apoio nas atividades",
+      status: "ABERTA",
+      criadoEm: "2026-11-23T12:00:00.000Z",
+      atualizadoEm: "2026-11-23T12:00:00.000Z",
+    },
+  ]);
+  assert.match(queries[0]?.text ?? "", /u\.public_id = \$1::uuid/);
+  assert.deepEqual(queries[0]?.values, [
+    "d9428888-122b-4f4a-9b2d-3e6f4a123456",
+  ]);
+});
+
+test("repositório rejeita perfis sem escopo de consulta", async () => {
+  let queryCount = 0;
+  const repository = new SolicitacaoRepository(
+    createSolicitacaoPool(
+      async () => {
+        queryCount += 1;
+        return [];
+      },
+      async () => {
+        throw new Error("Conexão transacional não esperada neste teste.");
+      },
+    ),
+  );
+
+  await assert.rejects(
+    repository.listForUser(
+      "usr_d9428888-122b-4f4a-9b2d-3e6f4a123456",
+      "ASSISTENTE",
+    ),
+    (error) => error instanceof ApiError && error.statusCode === 403,
+  );
+  assert.equal(queryCount, 0);
+});
+
+test("repositório consulta detalhe do aluno com escopo aplicado no SQL", async () => {
+  let queryText = "";
+  let queryValues: unknown[] | undefined;
+  const repository = new SolicitacaoRepository(
+    createSolicitacaoPool(
+      async (text, values) => {
+        queryText = text;
+        queryValues = values;
+        return [
+          {
+            solicitacao_public_id: "11111111-1111-4111-8111-111111111111",
+            aluno_public_id: "22222222-2222-4222-8222-222222222222",
+            aluno_nome: "Aluno de teste",
+            matricula: "PAEE-017",
+            categoria_funcional: "AUTISMO",
+            motivo: "Apoio nas atividades",
+            status: "ABERTA",
+            criado_em: new Date("2026-11-23T12:00:00.000Z"),
+            atualizado_em: new Date("2026-11-23T12:00:00.000Z"),
+            formulario_public_id: "33333333-3333-4333-8333-333333333333",
+          },
+        ];
+      },
+      async () => {
+        throw new Error("Conexão transacional não esperada neste teste.");
+      },
+    ),
+  );
+
+  const detail = await repository.findById(
+    "sol_11111111-1111-4111-8111-111111111111",
+    "usr_d9428888-122b-4f4a-9b2d-3e6f4a123456",
+    "ALUNO",
+  );
+
+  assert.equal(detail?.formularioId, "frm_33333333-3333-4333-8333-333333333333");
+  assert.match(queryText, /s\.public_id = \$1::uuid/);
+  assert.match(queryText, /u\.public_id = \$2::uuid/);
+  assert.deepEqual(queryValues, [
+    "11111111-1111-4111-8111-111111111111",
+    "d9428888-122b-4f4a-9b2d-3e6f4a123456",
+  ]);
+});
+
+test("histórico existente sem solicitações retorna lista vazia", async () => {
+  let queryCount = 0;
+  const repository = new SolicitacaoRepository(
+    createSolicitacaoPool(
+      async () => {
+        queryCount += 1;
+        return queryCount === 1 ? [{ existe: 1 }] : [];
+      },
+      async () => {
+        throw new Error("Conexão transacional não esperada neste teste.");
+      },
+    ),
+  );
+
+  assert.deepEqual(
+    await repository.listStudentHistory(
+      "alu_22222222-2222-4222-8222-222222222222",
+    ),
+    [],
+  );
+  assert.equal(queryCount, 2);
+});
+
 test("repositório cria solicitação e formulário na mesma transação", async () => {
   const statements: string[] = [];
   const parameters: unknown[][] = [];
@@ -279,6 +447,7 @@ test("serviço deriva aluno, criador e categoria do perfil autenticado", async (
     motivo: string;
   }> = [];
   const service = new SolicitacaoService({
+    ...unusedConsultaMethods(),
     async findAlunoSolicitante(usuarioId) {
       findCalls.push(usuarioId);
       return {
@@ -319,6 +488,7 @@ test("serviço deriva aluno, criador e categoria do perfil autenticado", async (
 test("serviço rejeita usuário sem perfil de aluno pronto para solicitar", async () => {
   let createCalled = false;
   const service = new SolicitacaoService({
+    ...unusedConsultaMethods(),
     async findAlunoSolicitante() {
       return null;
     },
@@ -338,4 +508,322 @@ test("serviço rejeita usuário sem perfil de aluno pronto para solicitar", asyn
       error.statusCode === 409,
   );
   assert.equal(createCalled, false);
+});
+
+test("serviço permite listar apenas para aluno e coordenação", async () => {
+  const calls: Array<[string, string]> = [];
+  const service = new SolicitacaoService({
+    ...unusedConsultaMethods(),
+    async listForUser(usuarioId, perfil) {
+      calls.push([usuarioId, perfil]);
+      return [];
+    },
+  });
+
+  assert.deepEqual(
+    await service.listar({
+      id: "usr_d9428888-122b-4f4a-9b2d-3e6f4a123456",
+      perfil: "ALUNO",
+    }),
+    [],
+  );
+  await assert.rejects(
+    service.listar({
+      id: "usr_d9428888-122b-4f4a-9b2d-3e6f4a123456",
+      perfil: "ASSISTENTE",
+    }),
+    (error) => error instanceof ApiError && error.statusCode === 403,
+  );
+  assert.deepEqual(calls, [
+    ["usr_d9428888-122b-4f4a-9b2d-3e6f4a123456", "ALUNO"],
+  ]);
+});
+
+test("serviço oculta solicitação fora do escopo e restringe histórico à coordenação", async () => {
+  let historyCalled = false;
+  const service = new SolicitacaoService({
+    ...unusedConsultaMethods(),
+    async findById() {
+      return null;
+    },
+    async listStudentHistory() {
+      historyCalled = true;
+      return [];
+    },
+  });
+
+  await assert.rejects(
+    service.obter("sol_11111111-1111-4111-8111-111111111111", {
+      id: "usr_d9428888-122b-4f4a-9b2d-3e6f4a123456",
+      perfil: "ALUNO",
+    }),
+    (error) => error instanceof ApiError && error.statusCode === 404,
+  );
+  await assert.rejects(
+    service.listarHistorico("alu_11111111-1111-4111-8111-111111111111", {
+      id: "usr_d9428888-122b-4f4a-9b2d-3e6f4a123456",
+      perfil: "ALUNO",
+    }),
+    (error) => error instanceof ApiError && error.statusCode === 403,
+  );
+  assert.equal(historyCalled, false);
+});
+
+test("serviço verifica transição manual e rejeita estados controlados por assinatura", async () => {
+  const changes: unknown[][] = [];
+  let status: StatusSolicitacao = "ABERTA";
+  const service = new SolicitacaoService({
+    ...unusedConsultaMethods(),
+    async findStatusForUser() {
+      return status;
+    },
+    async changeStatus(...args) {
+      changes.push(args);
+      return {
+        id: "sol_11111111-1111-4111-8111-111111111111",
+        status: args[2],
+        atualizadoEm: "2026-11-23T12:00:00.000Z",
+      };
+    },
+  });
+  const coordinator = {
+    id: "usr_d9428888-122b-4f4a-9b2d-3e6f4a123456",
+    perfil: "COORDENADOR" as const,
+  };
+
+  const updated = await service.alterarStatus(
+    "sol_11111111-1111-4111-8111-111111111111",
+    "EM_ANALISE",
+    coordinator,
+  );
+  assert.equal(updated.status, "EM_ANALISE");
+  assert.deepEqual(changes[0], [
+    "sol_11111111-1111-4111-8111-111111111111",
+    "ABERTA",
+    "EM_ANALISE",
+    coordinator.id,
+  ]);
+
+  status = "CONCLUIDA";
+  await assert.rejects(
+    service.alterarStatus(
+      "sol_11111111-1111-4111-8111-111111111111",
+      "INDEFERIDA",
+      coordinator,
+    ),
+    (error) => error instanceof ApiError && error.code === "TRANSICAO_INVALIDA",
+  );
+  await assert.rejects(
+    service.alterarStatus(
+      "sol_11111111-1111-4111-8111-111111111111",
+      "APROVADA",
+      coordinator,
+    ),
+    (error) => error instanceof ApiError && error.code === "TRANSICAO_RESERVADA",
+  );
+  assert.equal(changes.length, 1);
+});
+
+test("reabertura invalida assinaturas, atualiza os dois recursos e registra auditoria", async () => {
+  const statements: string[] = [];
+  const parameters: unknown[][] = [];
+  const repository = new SolicitacaoRepository(
+    createSolicitacaoPool(
+      async () => {
+        throw new Error("Consulta fora da transação não esperada neste teste.");
+      },
+      async (queryText, values) => {
+        statements.push(queryText);
+        parameters.push(values ?? []);
+
+        if (queryText.startsWith("SELECT") && queryText.includes("FOR UPDATE OF s, f")) {
+          return [
+            {
+              id_interno: "71",
+              public_id: "11111111-1111-4111-8111-111111111111",
+              status: "AGUARDANDO_ASSINATURAS",
+              formulario_id_interno: "81",
+              formulario_status: "AGUARDANDO_ASSINATURAS",
+            },
+          ];
+        }
+        if (queryText.startsWith("SELECT") && queryText.includes("ator")) {
+          return [{ id: "29", perfil: "COORDENADOR" }];
+        }
+        if (queryText.startsWith("SELECT") && queryText.includes("u.public_id")) {
+          return [{ id: "29", perfil: "COORDENADOR" }];
+        }
+        if (queryText.startsWith("DELETE FROM public.assinaturas_formulario")) {
+          return [
+            {
+              public_id: "44444444-4444-4444-8444-444444444444",
+              usuario_public_id: "d9428888-122b-4f4a-9b2d-3e6f4a123456",
+              papel_snapshot: "COORDENADOR",
+              assinado_em: new Date("2026-11-22T09:00:00.000Z"),
+            },
+          ];
+        }
+        if (queryText.startsWith("UPDATE public.formularios")) {
+          return [{ id_formulario: "81" }];
+        }
+        if (queryText.startsWith("UPDATE public.solicitacoes")) {
+          return [
+            {
+              public_id: "11111111-1111-4111-8111-111111111111",
+              status: "EM_PREENCHIMENTO",
+              atualizado_em: new Date("2026-11-23T12:00:00.000Z"),
+            },
+          ];
+        }
+        return [];
+      },
+    ),
+  );
+
+  const updated = await repository.changeStatus(
+    "sol_11111111-1111-4111-8111-111111111111",
+    "AGUARDANDO_ASSINATURAS",
+    "EM_PREENCHIMENTO",
+    "usr_d9428888-122b-4f4a-9b2d-3e6f4a123456",
+  );
+
+  assert.deepEqual(updated, {
+    id: "sol_11111111-1111-4111-8111-111111111111",
+    status: "EM_PREENCHIMENTO",
+    atualizadoEm: "2026-11-23T12:00:00.000Z",
+  });
+  assert.equal(statements[0], "BEGIN");
+  assert.ok(statements.some((statement) => statement.startsWith("DELETE FROM public.assinaturas_formulario")));
+  assert.ok(statements.some((statement) => statement.startsWith("UPDATE public.formularios")));
+  assert.ok(statements.some((statement) => statement.startsWith("UPDATE public.solicitacoes")));
+  assert.ok(statements.some((statement) => statement.startsWith("INSERT INTO public.auditoria")));
+  assert.equal(statements.at(-1), "COMMIT");
+
+  const auditIndex = statements.findIndex((statement) =>
+    statement.startsWith("INSERT INTO public.auditoria"),
+  );
+  const details = JSON.parse(String(parameters[auditIndex]?.[4]));
+  assert.equal(details.status_anterior, "AGUARDANDO_ASSINATURAS");
+  assert.equal(details.status_novo, "EM_PREENCHIMENTO");
+  assert.equal(details.assinaturas_invalidadas.length, 1);
+  assert.equal(
+    details.assinaturas_invalidadas[0]?.id,
+    "asi_44444444-4444-4444-8444-444444444444",
+  );
+  assert.equal(
+    details.assinaturas_invalidadas[0]?.usuario_id,
+    "usr_d9428888-122b-4f4a-9b2d-3e6f4a123456",
+  );
+});
+
+test("mudança administrativa comum atualiza e audita sem alterar o formulário", async () => {
+  const statements: string[] = [];
+  const parameters: unknown[][] = [];
+  const repository = new SolicitacaoRepository(
+    createSolicitacaoPool(
+      async () => {
+        throw new Error("Consulta fora da transação não esperada neste teste.");
+      },
+      async (queryText, values) => {
+        statements.push(queryText);
+        parameters.push(values ?? []);
+
+        if (queryText.startsWith("SELECT") && queryText.includes("FOR UPDATE OF s, f")) {
+          return [
+            {
+              id_interno: "71",
+              public_id: "11111111-1111-4111-8111-111111111111",
+              status: "ABERTA",
+              formulario_id_interno: "81",
+              formulario_status: "RASCUNHO",
+            },
+          ];
+        }
+        if (queryText.startsWith("SELECT") && queryText.includes("u.public_id")) {
+          return [{ id: "29", perfil: "COORDENADOR" }];
+        }
+        if (queryText.startsWith("UPDATE public.solicitacoes")) {
+          return [
+            {
+              public_id: "11111111-1111-4111-8111-111111111111",
+              status: "EM_ANALISE",
+              atualizado_em: new Date("2026-11-23T12:00:00.000Z"),
+            },
+          ];
+        }
+        return [];
+      },
+    ),
+  );
+
+  const updated = await repository.changeStatus(
+    "sol_11111111-1111-4111-8111-111111111111",
+    "ABERTA",
+    "EM_ANALISE",
+    "usr_d9428888-122b-4f4a-9b2d-3e6f4a123456",
+  );
+
+  assert.equal(updated.status, "EM_ANALISE");
+  assert.equal(
+    statements.some((statement) =>
+      statement.startsWith("DELETE FROM public.assinaturas_formulario"),
+    ),
+    false,
+  );
+  assert.equal(
+    statements.some((statement) =>
+      statement.startsWith("UPDATE public.formularios"),
+    ),
+    false,
+  );
+  const auditIndex = statements.findIndex((statement) =>
+    statement.startsWith("INSERT INTO public.auditoria"),
+  );
+  const details = JSON.parse(String(parameters[auditIndex]?.[4]));
+  assert.deepEqual(details, {
+    status_anterior: "ABERTA",
+    status_novo: "EM_ANALISE",
+    assinaturas_invalidadas: [],
+  });
+  assert.equal(statements.at(-1), "COMMIT");
+});
+
+test("status concorrente diferente reverte sem alterar recursos", async () => {
+  const statements: string[] = [];
+  const repository = new SolicitacaoRepository(
+    createSolicitacaoPool(
+      async () => {
+        throw new Error("Consulta fora da transação não esperada neste teste.");
+      },
+      async (queryText) => {
+        statements.push(queryText);
+        if (queryText.startsWith("SELECT") && queryText.includes("FOR UPDATE OF s, f")) {
+          return [
+            {
+              id_interno: "71",
+              public_id: "11111111-1111-4111-8111-111111111111",
+              status: "INDEFERIDA",
+              formulario_id_interno: "81",
+              formulario_status: "RASCUNHO",
+            },
+          ];
+        }
+        return [];
+      },
+    ),
+  );
+
+  await assert.rejects(
+    repository.changeStatus(
+      "sol_11111111-1111-4111-8111-111111111111",
+      "ABERTA",
+      "EM_ANALISE",
+      "usr_d9428888-122b-4f4a-9b2d-3e6f4a123456",
+    ),
+    (error) => error instanceof ApiError && error.code === "SOLICITACAO_ALTERADA",
+  );
+  assert.equal(statements[0], "BEGIN");
+  assert.equal(statements[1]?.startsWith("SELECT"), true);
+  assert.equal(statements[2], "ROLLBACK");
+  assert.equal(statements.length, 3);
 });
