@@ -193,6 +193,14 @@ async function startApp(auth: AuthService): Promise<{
         throw new Error("Consulta de estatísticas não esperada neste teste.");
       },
     },
+    feedbacks: {
+      async enviar() {
+        throw new Error("Envio de feedback não esperado neste teste.");
+      },
+      async listar() {
+        throw new Error("Consulta de feedback não esperada neste teste.");
+      },
+    },
   }).listen(0);
   await once(server, "listening");
 

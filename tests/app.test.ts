@@ -11,6 +11,8 @@ import type { SolicitacaoService } from "../src/services/solicitacao.service.js"
 import type { RelatorioServicePort } from "../src/services/relatorio.service.js";
 import type { Relatorio } from "../src/models/Relatorio.js";
 import type { EstatisticaServicePort } from "../src/services/estatistica.service.js";
+import type { Feedback, FeedbackAdministrativo } from "../src/models/Feedback.js";
+import type { FeedbackServicePort } from "../src/services/feedback.service.js";
 
 let server: Server;
 let baseUrl: string;
@@ -57,6 +59,9 @@ let estatisticaGeralMateria: unknown;
 let estatisticaAlunoCalls = 0;
 let estatisticaAlunoActorId: string | undefined;
 let estatisticaAlunoId: string | undefined;
+let feedbackSendCalls = 0;
+let feedbackSendActorId: string | undefined;
+let feedbackListCalls = 0;
 
 const alunoId = "usr_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const coordenadorId = "usr_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -340,6 +345,39 @@ const estatisticas: EstatisticaServicePort = {
   },
 };
 
+const feedbackFixture: Feedback = {
+  id: "fee_11111111-1111-4111-8111-111111111111",
+  usuarioId: alunoId,
+  nomeSnapshot: "Aluno de teste",
+  emailSnapshot: "aluno@exemplo.edu.br",
+  assunto: "Usabilidade do sistema",
+  avaliacao: 5,
+  comentario: "O fluxo ficou fácil de acompanhar.",
+  criadoEm: "2026-11-23T12:00:00.000Z",
+};
+
+const feedbackAdminFixture: FeedbackAdministrativo = {
+  id: feedbackFixture.id,
+  nomeSnapshot: feedbackFixture.nomeSnapshot,
+  emailSnapshot: feedbackFixture.emailSnapshot,
+  assunto: feedbackFixture.assunto,
+  avaliacao: feedbackFixture.avaliacao,
+  comentario: feedbackFixture.comentario,
+  criadoEm: feedbackFixture.criadoEm,
+};
+
+const feedbacks: FeedbackServicePort = {
+  async enviar(ator) {
+    feedbackSendCalls += 1;
+    feedbackSendActorId = ator.id;
+    return { ...feedbackFixture, usuarioId: ator.id };
+  },
+  async listar() {
+    feedbackListCalls += 1;
+    return [feedbackAdminFixture];
+  },
+};
+
 before(async () => {
   const database = {
     async query() {
@@ -418,6 +456,7 @@ before(async () => {
     anexos,
     relatorios,
     estatisticas,
+    feedbacks,
   }).listen(0);
   await once(server, "listening");
 
@@ -571,6 +610,79 @@ test("estatísticas exigem coordenação e encaminham filtros e IDs públicos", 
   assert.equal(estatisticaAlunoCalls, 1);
   assert.equal(estatisticaAlunoActorId, coordenadorId);
   assert.equal(estatisticaAlunoId, designacaoAlunoId);
+});
+
+test("feedback deriva autoria da sessão e restringe leitura à coordenação", async () => {
+  const anonymousSubmission = await fetch(`${baseUrl}/api/v1/feedback`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      assunto: "Usabilidade do sistema",
+      avaliacao: 5,
+      comentario: "O fluxo ficou fácil de acompanhar.",
+    }),
+  });
+  assert.equal(anonymousSubmission.status, 401);
+
+  const coordinatorSubmission = await fetch(`${baseUrl}/api/v1/feedback`, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer coordenador-token",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      assunto: "Usabilidade do sistema",
+      avaliacao: 5,
+      comentario: "O fluxo ficou fácil de acompanhar.",
+    }),
+  });
+  assert.equal(coordinatorSubmission.status, 403);
+  assert.equal(feedbackSendCalls, 0);
+
+  const submitted = await fetch(`${baseUrl}/api/v1/feedback`, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer aluno-token",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      assunto: "Usabilidade do sistema",
+      avaliacao: 5,
+      comentario: "O fluxo ficou fácil de acompanhar.",
+    }),
+  });
+  assert.equal(submitted.status, 201);
+  assert.deepEqual(await submitted.json(), {
+    id: feedbackFixture.id,
+    assunto: "Usabilidade do sistema",
+    avaliacao: 5,
+    criado_em: "2026-11-23T12:00:00.000Z",
+  });
+  assert.equal(feedbackSendCalls, 1);
+  assert.equal(feedbackSendActorId, alunoId);
+
+  const forbiddenList = await fetch(`${baseUrl}/api/v1/feedback`, {
+    headers: { Authorization: "Bearer assistente-token" },
+  });
+  assert.equal(forbiddenList.status, 403);
+  assert.equal(feedbackListCalls, 0);
+
+  const listed = await fetch(`${baseUrl}/api/v1/feedback`, {
+    headers: { Authorization: "Bearer coordenador-token" },
+  });
+  assert.equal(listed.status, 200);
+  assert.deepEqual(await listed.json(), [
+    {
+      id: feedbackFixture.id,
+      nome_snapshot: "Aluno de teste",
+      email_snapshot: "aluno@exemplo.edu.br",
+      assunto: "Usabilidade do sistema",
+      avaliacao: 5,
+      comentario: "O fluxo ficou fácil de acompanhar.",
+      criado_em: "2026-11-23T12:00:00.000Z",
+    },
+  ]);
+  assert.equal(feedbackListCalls, 1);
 });
 
 test("rotas administrativas exigem o perfil de coordenador", async () => {

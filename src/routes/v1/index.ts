@@ -8,6 +8,7 @@ import type { FormularioServicePort } from "../../services/formulario.service.js
 import type { AnexoServicePort } from "../../services/anexo.service.js";
 import type { RelatorioServicePort } from "../../services/relatorio.service.js";
 import type { EstatisticaServicePort } from "../../services/estatistica.service.js";
+import type { FeedbackServicePort } from "../../services/feedback.service.js";
 import type { UsuarioService } from "../../services/usuario.service.js";
 import { createUsuarioController } from "../../controllers/usuario.controller.js";
 import { createAuthRouter } from "../auth.routes.js";
@@ -17,6 +18,7 @@ import { createFormularioRouter } from "../formulario.routes.js";
 import { createAnexoRouter } from "../anexo.routes.js";
 import { createRelatorioRouter } from "../relatorio.routes.js";
 import { createEstatisticaRouter } from "../estatistica.routes.js";
+import { createFeedbackRouter } from "../feedback.routes.js";
 import { createUsuarioRouter } from "../usuario.routes.js";
 
 export function createApiV1Router(
@@ -40,6 +42,7 @@ export function createApiV1Router(
   anexos: AnexoServicePort,
   relatorios: RelatorioServicePort,
   estatisticas: EstatisticaServicePort,
+  feedbacks: FeedbackServicePort,
 ) {
   const router = Router();
   const userController = createUsuarioController(users);
@@ -52,6 +55,7 @@ export function createApiV1Router(
   router.use(createAnexoRouter(anexos, auth));
   router.use(createRelatorioRouter(relatorios, auth));
   router.use(createEstatisticaRouter(estatisticas, auth));
+  router.use(createFeedbackRouter(feedbacks, auth));
   router.get(
     "/perfil/me",
     authenticate(auth),

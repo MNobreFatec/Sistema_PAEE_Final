@@ -307,6 +307,14 @@ test(
             );
           },
         },
+        feedbacks: {
+          async enviar() {
+            throw new Error("Envio de feedback não esperado neste teste.");
+          },
+          async listar() {
+            throw new Error("Consulta de feedback não esperada neste teste.");
+          },
+        },
       });
       server = app.listen(0, "127.0.0.1");
       await once(server, "listening");

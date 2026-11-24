@@ -18,3 +18,13 @@ export interface Feedback {
   comentario: string;
   criadoEm: string;
 }
+
+export interface FeedbackAdministrativo {
+  id: string;
+  nomeSnapshot: string;
+  emailSnapshot: string;
+  assunto: AssuntoFeedback;
+  avaliacao: AvaliacaoFeedback;
+  comentario: string;
+  criadoEm: string;
+}

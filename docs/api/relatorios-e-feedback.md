@@ -151,6 +151,15 @@ Aceita o mesmo filtro opcional `materia`. A resposta contém resumo público do 
 **Resposta `201`:** DTO com ID opaco, assunto, avaliação e data de criação.
 **Erros:** `400` conteúdo inválido; `401`; `403` perfil não autorizado.
 
+```json
+{
+  "id": "fee_123",
+  "assunto": "Usabilidade do sistema",
+  "avaliacao": 5,
+  "criado_em": "2026-01-15T12:00:00.000Z"
+}
+```
+
 ### `GET /api/v1/feedback`
 
 **Acesso:** coordenação.
@@ -158,6 +167,22 @@ Aceita o mesmo filtro opcional `materia`. A resposta contém resumo público do 
 
 **Resposta `200`:** lista completa em ordem decrescente de criação, contendo assunto, avaliação, comentário e nome/e-mail snapshot do autor para gestão administrativa. Sem registros, retorna lista vazia; sem paginação nesta versão.
 **Erros:** `401`; `403`.
+
+```json
+[
+  {
+    "id": "fee_123",
+    "nome_snapshot": "Nome do usuário",
+    "email_snapshot": "usuario@example.edu.br",
+    "assunto": "Usabilidade do sistema",
+    "avaliacao": 5,
+    "comentario": "O fluxo ficou fácil de acompanhar.",
+    "criado_em": "2026-01-15T12:00:00.000Z"
+  }
+]
+```
+
+Os IDs são públicos opacos; a resposta não contém o ID interno do usuário nem o ID interno do feedback.
 
 ## Cenários mínimos
 

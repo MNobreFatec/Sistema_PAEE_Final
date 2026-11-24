@@ -10,6 +10,7 @@ import { createDatabasePool } from "../../src/database/pool.js";
 import { DesignacaoRepository } from "../../src/repositories/designacao.repository.js";
 import { RelatorioRepository } from "../../src/repositories/relatorio.repository.js";
 import { EstatisticaRepository } from "../../src/repositories/estatistica.repository.js";
+import { FeedbackRepository } from "../../src/repositories/feedback.repository.js";
 import { AnexoRepository } from "../../src/repositories/anexo.repository.js";
 import { AssinaturaRepository } from "../../src/repositories/assinatura.repository.js";
 import { FormularioRepository } from "../../src/repositories/formulario.repository.js";
@@ -23,6 +24,7 @@ import { FormularioService } from "../../src/services/formulario.service.js";
 import { SolicitacaoService } from "../../src/services/solicitacao.service.js";
 import { RelatorioService } from "../../src/services/relatorio.service.js";
 import { EstatisticaService } from "../../src/services/estatistica.service.js";
+import { FeedbackService } from "../../src/services/feedback.service.js";
 import { UsuarioService } from "../../src/services/usuario.service.js";
 import { SupabasePrivateObjectStorage } from "../../src/storage/supabasePrivateObjectStorage.js";
 
@@ -84,6 +86,7 @@ test(
     const marker = randomUUID();
     const emailPrefix = `paee-e2e-${marker}`;
     const requestReason = `Teste de integração ${marker}`;
+    const feedbackComment = `Feedback sintético ${marker}`;
     const enrollmentPrefix = `E2E-${marker}`;
     const userIds: string[] = [];
     const studentUserIds: string[] = [];
@@ -219,6 +222,7 @@ test(
         estatisticas: new EstatisticaService(
           new EstatisticaRepository(pool),
         ),
+        feedbacks: new FeedbackService(new FeedbackRepository(pool)),
       });
       server = app.listen(0, "127.0.0.1");
       await once(server, "listening");
@@ -262,6 +266,47 @@ test(
       const assistantTwoToken = await login("assistente-2", "ASSISTENTE");
       const studentOneToken = await login("aluno-1", "ALUNO");
       const studentTwoToken = await login("aluno-2", "ALUNO");
+
+      const feedbackSubmission = await fetch(
+        `${baseUrl}/api/v1/feedback`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${studentOneToken}`,
+          },
+          body: JSON.stringify({
+            assunto: "Usabilidade do sistema",
+            avaliacao: 5,
+            comentario: feedbackComment,
+          }),
+        },
+      );
+      assert.equal(feedbackSubmission.status, 201);
+      const createdFeedback = await feedbackSubmission.json();
+      assert.match(createdFeedback.id, /^fee_/);
+      assert.deepEqual(Object.keys(createdFeedback).sort(), [
+        "assunto",
+        "avaliacao",
+        "criado_em",
+        "id",
+      ]);
+
+      const persistedFeedback = await pool.query<{
+        nome_snapshot: string;
+        email_snapshot: string;
+        comentario: string;
+      }>(
+        `SELECT nome_snapshot, email_snapshot, comentario
+         FROM public.feedbacks
+         WHERE public_id = $1::uuid`,
+        [createdFeedback.id.slice("fee_".length)],
+      );
+      assert.deepEqual(persistedFeedback.rows[0], {
+        nome_snapshot: "Usuário sintético aluno-1",
+        email_snapshot: `${emailPrefix}-aluno-1@example.invalid`,
+        comentario: feedbackComment,
+      });
 
       const solicitationResponse = await fetch(
         `${baseUrl}/api/v1/solicitacoes`,
@@ -689,6 +734,10 @@ test(
             [studentIds, userIds],
           );
           await cleanup.query(
+            "DELETE FROM public.feedbacks WHERE id_usuario = ANY($1::bigint[])",
+            [userIds],
+          );
+          await cleanup.query(
             `DELETE FROM public.designacoes
              WHERE id_aluno = ANY($1::bigint[])
                 OR id_assistente = ANY($2::bigint[])
@@ -711,6 +760,7 @@ test(
             solicitations: number;
             designations: number;
             reports: number;
+            feedbacks: number;
           }>(
             `SELECT
                (SELECT COUNT(*)::int FROM public.usuarios
@@ -723,7 +773,9 @@ test(
                 WHERE d.id_aluno = ANY($4::bigint[])) AS designations,
                (SELECT COUNT(*)::int FROM public.relatorios r
                 WHERE r.id_aluno = ANY($4::bigint[])
-                   OR r.id_assistente_autor = ANY($5::bigint[])) AS reports`,
+                   OR r.id_assistente_autor = ANY($5::bigint[])) AS reports,
+               (SELECT COUNT(*)::int FROM public.feedbacks
+                WHERE id_usuario = ANY($5::bigint[])) AS feedbacks`,
             [
               `${emailPrefix}-%@example.invalid`,
               `${enrollmentPrefix}-%`,
@@ -738,6 +790,7 @@ test(
             solicitations: 0,
             designations: 0,
             reports: 0,
+            feedbacks: 0,
           });
         } catch (error) {
           try {
