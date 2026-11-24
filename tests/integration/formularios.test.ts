@@ -562,7 +562,7 @@ test(
         solicitacao_status: "APROVADA",
         assinatura_count: 2,
         anexo_count: 1,
-        anexo_path: [...storage.objects.keys()][0],
+        anexo_path: [...storage.uploadedPaths][0],
       });
     } finally {
       for (const objectPath of storage.uploadedPaths) {
