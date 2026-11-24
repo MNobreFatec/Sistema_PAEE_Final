@@ -29,10 +29,8 @@ Não há edição nem substituição de anexo depois da primeira assinatura. A c
   "status": "EM_PREENCHIMENTO",
   "secoes": [
     {
-      "nome": "apoios",
-      "conteudo": {
-        "estrategias": "Estratégias de exemplo"
-      },
+      "nome": "adaptacao_ambiente",
+      "conteudo": { "nota": 4, "comentario": "Descrição livre do aspecto avaliado." },
       "atualizado_em": "2026-02-10T12:00:00-03:00"
     }
   ],
@@ -41,7 +39,7 @@ Não há edição nem substituição de anexo depois da primeira assinatura. A c
 }
 ```
 
-IDs relacionados são opacos. O DTO não inclui caminho de Storage, credenciais ou URL pública.
+IDs relacionados são opacos. O exemplo de seção usa `adaptacao_ambiente`; o aspecto deve ser permitido para a categoria do aluno. O DTO não inclui caminho de Storage, credenciais ou URL pública.
 
 **Erros:** `401`; `403` perfil sem acesso à operação; `404` formulário inexistente ou fora do escopo de designação/autoria.
 
@@ -60,12 +58,21 @@ IDs relacionados são opacos. O DTO não inclui caminho de Storage, credenciais 
 ```json
 {
   "conteudo": {
-    "estrategias": "Descrição das estratégias aplicadas"
+    "nota": 4,
+    "comentario": "Descrição livre do aspecto avaliado."
   }
 }
 ```
 
-O nome da seção é aparado e deve conter de 1 a 120 caracteres. `conteudo` aceita qualquer valor JSON exceto `null` e string vazia/apenas espaços. Não há catálogo de seções obrigatórias no sistema atual; a coordenação só pode iniciar a assinatura depois que ao menos uma seção válida tiver sido salva, o que também define o assistente autor. Identidade do editor, estado e timestamps são derivados pelo servidor.
+O nome da seção identifica um aspecto permitido para a categoria de deficiência vinculada ao aluno:
+
+| Categoria | Seções permitidas |
+|---|---|
+| `CEGO`, `SURDO` | `adaptacao_ambiente`, `ferramentas_auxilio` |
+| `AUTISMO` | `socializacao`, `integracao_ambiente` |
+| `INTELECTUAL` | `compreensao_conteudo`, `comportamento_sala` |
+
+Cada seção exige exatamente `nota` (inteiro de 1 a 5) e `comentario` (texto livre de até 2.000 caracteres; pode ser vazio). A API rejeita campos adicionais e aspectos não permitidos para a categoria do aluno. A coordenação só pode iniciar a assinatura depois que ao menos uma seção válida tiver sido salva, o que também define o assistente autor. Identidade do editor, estado e timestamps são derivados pelo servidor.
 
 **Resposta `200`:** seção salva com nome, conteúdo normalizado e data de atualização.
 
