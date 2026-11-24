@@ -10,6 +10,7 @@ import type { DesignacaoServicePort } from "../src/services/designacao.service.j
 import type { SolicitacaoService } from "../src/services/solicitacao.service.js";
 import type { RelatorioServicePort } from "../src/services/relatorio.service.js";
 import type { Relatorio } from "../src/models/Relatorio.js";
+import type { EstatisticaServicePort } from "../src/services/estatistica.service.js";
 
 let server: Server;
 let baseUrl: string;
@@ -50,6 +51,12 @@ let relatorioCreateCalls = 0;
 let relatorioCreateActorId: string | undefined;
 let relatorioListCalls = 0;
 let relatorioListActorId: string | undefined;
+let estatisticaGeralCalls = 0;
+let estatisticaGeralActorId: string | undefined;
+let estatisticaGeralMateria: unknown;
+let estatisticaAlunoCalls = 0;
+let estatisticaAlunoActorId: string | undefined;
+let estatisticaAlunoId: string | undefined;
 
 const alunoId = "usr_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const coordenadorId = "usr_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -293,6 +300,46 @@ const relatorios: RelatorioServicePort = {
   },
 };
 
+const estatisticas: EstatisticaServicePort = {
+  async consultarGeral(ator, filtros) {
+    estatisticaGeralCalls += 1;
+    estatisticaGeralActorId = ator.id;
+    estatisticaGeralMateria =
+      typeof filtros === "object" && filtros !== null
+        ? Reflect.get(filtros, "materia")
+        : undefined;
+    return {
+      materias: ["Matemática"],
+      estatisticasMensais: [
+        {
+          mes: "2026-11",
+          quantidadeRelatorios: 1,
+          media: 4.5,
+          mediasAspectos: { integracao_ambiente: 4, socializacao: 5 },
+        },
+      ],
+    };
+  },
+  async consultarAluno(ator, requestedAlunoId, _filtros) {
+    estatisticaAlunoCalls += 1;
+    estatisticaAlunoActorId = ator.id;
+    estatisticaAlunoId = requestedAlunoId;
+    return {
+      aluno: {
+        id: designacaoAlunoId,
+        matricula: "PAEE-017",
+        nome: "Aluno de teste",
+        categoriaFuncional: "AUTISMO",
+      },
+      materias: ["Matemática"],
+      aspectos: [
+        { codigo: "integracao_ambiente", nome: "Integração ao ambiente" },
+      ],
+      estatisticasMensais: [],
+    };
+  },
+};
+
 before(async () => {
   const database = {
     async query() {
@@ -370,6 +417,7 @@ before(async () => {
     formularios,
     anexos,
     relatorios,
+    estatisticas,
   }).listen(0);
   await once(server, "listening");
 
@@ -467,6 +515,62 @@ test("relatórios exigem assistente e usam a identidade autenticada", async () =
   assert.equal("campos_especificos" in result, false);
   assert.equal(relatorioCreateCalls, 1);
   assert.equal(relatorioCreateActorId, assistenteId);
+});
+
+test("estatísticas exigem coordenação e encaminham filtros e IDs públicos", async () => {
+  const anonymous = await fetch(
+    `${baseUrl}/api/v1/relatorios/estatisticas`,
+  );
+  assert.equal(anonymous.status, 401);
+
+  const forbidden = await fetch(
+    `${baseUrl}/api/v1/relatorios/estatisticas`,
+    { headers: { Authorization: "Bearer assistente-token" } },
+  );
+  assert.equal(forbidden.status, 403);
+  assert.equal(estatisticaGeralCalls, 0);
+
+  const general = await fetch(
+    `${baseUrl}/api/v1/relatorios/estatisticas?materia=Matem%C3%A1tica`,
+    { headers: { Authorization: "Bearer coordenador-token" } },
+  );
+  assert.equal(general.status, 200);
+  assert.deepEqual(await general.json(), {
+    materias: ["Matemática"],
+    estatisticas_mensais: [
+      {
+        mes: "2026-11",
+        quantidade_relatorios: 1,
+        media: 4.5,
+        medias_aspectos: { integracao_ambiente: 4, socializacao: 5 },
+      },
+    ],
+  });
+  assert.equal(estatisticaGeralCalls, 1);
+  assert.equal(estatisticaGeralActorId, coordenadorId);
+  assert.equal(estatisticaGeralMateria, "Matemática");
+
+  const student = await fetch(
+    `${baseUrl}/api/v1/alunos/${designacaoAlunoId}/estatisticas`,
+    { headers: { Authorization: "Bearer coordenador-token" } },
+  );
+  assert.equal(student.status, 200);
+  assert.deepEqual(await student.json(), {
+    aluno: {
+      id: designacaoAlunoId,
+      matricula: "PAEE-017",
+      nome: "Aluno de teste",
+      categoria_funcional: "AUTISMO",
+    },
+    materias: ["Matemática"],
+    aspectos: [
+      { codigo: "integracao_ambiente", nome: "Integração ao ambiente" },
+    ],
+    estatisticas_mensais: [],
+  });
+  assert.equal(estatisticaAlunoCalls, 1);
+  assert.equal(estatisticaAlunoActorId, coordenadorId);
+  assert.equal(estatisticaAlunoId, designacaoAlunoId);
 });
 
 test("rotas administrativas exigem o perfil de coordenador", async () => {

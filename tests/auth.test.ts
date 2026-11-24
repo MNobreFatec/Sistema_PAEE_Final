@@ -185,6 +185,14 @@ async function startApp(auth: AuthService): Promise<{
         return [];
       },
     },
+    estatisticas: {
+      async consultarGeral() {
+        throw new Error("Consulta de estatísticas não esperada neste teste.");
+      },
+      async consultarAluno() {
+        throw new Error("Consulta de estatísticas não esperada neste teste.");
+      },
+    },
   }).listen(0);
   await once(server, "listening");
 

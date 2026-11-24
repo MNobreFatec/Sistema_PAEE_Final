@@ -98,6 +98,36 @@ O mês é agrupado pela `data_relatorio`. `quantidade_relatorios` conta relatór
 
 Aceita o mesmo filtro opcional `materia`. A resposta contém resumo público do aluno, lista de matérias encontradas, aspectos da categoria snapshot e `estatisticas_mensais` calculadas pela mesma fórmula da consulta geral.
 
+```json
+{
+  "aluno": {
+    "id": "alu_123",
+    "matricula": "PAEE-017",
+    "nome": "Nome do aluno",
+    "categoria_funcional": "AUTISMO"
+  },
+  "materias": ["Matemática"],
+  "aspectos": [
+    {
+      "codigo": "integracao_ambiente",
+      "nome": "Integração ao ambiente"
+    }
+  ],
+  "estatisticas_mensais": [
+    {
+      "mes": "2026-01",
+      "quantidade_relatorios": 1,
+      "media": 4.5,
+      "medias_aspectos": {
+        "integracao_ambiente": 4.5
+      }
+    }
+  ]
+}
+```
+
+`materias` lista as matérias encontradas no histórico do aluno, independentemente do filtro aplicado às médias. `aspectos` lista os códigos e nomes snapshot presentes nas avaliações do histórico, sem duplicar códigos. Aluno sem relatórios retorna listas vazias e não expõe IDs internos.
+
 **Erros:** `400` filtro inválido; `401`; `403`; `404` aluno inexistente/oculto.
 
 ## Feedback

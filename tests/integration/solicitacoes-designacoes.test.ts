@@ -9,6 +9,7 @@ import { loadEnv } from "../../src/config/env.js";
 import { createDatabasePool } from "../../src/database/pool.js";
 import { DesignacaoRepository } from "../../src/repositories/designacao.repository.js";
 import { RelatorioRepository } from "../../src/repositories/relatorio.repository.js";
+import { EstatisticaRepository } from "../../src/repositories/estatistica.repository.js";
 import { AnexoRepository } from "../../src/repositories/anexo.repository.js";
 import { AssinaturaRepository } from "../../src/repositories/assinatura.repository.js";
 import { FormularioRepository } from "../../src/repositories/formulario.repository.js";
@@ -21,6 +22,7 @@ import { AssinaturaService } from "../../src/services/assinatura.service.js";
 import { FormularioService } from "../../src/services/formulario.service.js";
 import { SolicitacaoService } from "../../src/services/solicitacao.service.js";
 import { RelatorioService } from "../../src/services/relatorio.service.js";
+import { EstatisticaService } from "../../src/services/estatistica.service.js";
 import { UsuarioService } from "../../src/services/usuario.service.js";
 import { SupabasePrivateObjectStorage } from "../../src/storage/supabasePrivateObjectStorage.js";
 
@@ -214,6 +216,9 @@ test(
           env.SUPABASE_STORAGE_BUCKET,
         ),
         relatorios: new RelatorioService(new RelatorioRepository(pool)),
+        estatisticas: new EstatisticaService(
+          new EstatisticaRepository(pool),
+        ),
       });
       server = app.listen(0, "127.0.0.1");
       await once(server, "listening");
@@ -524,6 +529,86 @@ test(
       );
       assert.equal(loserReports.status, 200);
       assert.deepEqual(await loserReports.json(), []);
+
+      const reportWithoutEvaluations = await pool.query(
+        `INSERT INTO public.relatorios
+           (id_aluno, id_assistente_autor, id_categoria_snapshot,
+            data_relatorio, data_inicio, data_fim, materia, titulo, tipo,
+            descricao)
+         SELECT
+           aluno.id_aluno,
+           $1::bigint,
+           aluno.id_categoria,
+           $2::date,
+           $2::date,
+           $2::date,
+           $3,
+           'Relatório legado sem avaliações',
+           'Acompanhamento',
+           'Registro sintético para validar a regra de estatísticas.'
+         FROM public.alunos AS aluno
+         WHERE aluno.public_id = $4::uuid`,
+        [
+          assistantOne.id,
+          today,
+          reportBody.materia,
+          studentOne.alunoId.slice("alu_".length),
+        ],
+      );
+      assert.equal(reportWithoutEvaluations.rowCount, 1);
+
+      const forbiddenStatistics = await fetch(
+        `${baseUrl}/api/v1/relatorios/estatisticas`,
+        { headers: { Authorization: `Bearer ${winnerToken}` } },
+      );
+      assert.equal(forbiddenStatistics.status, 403);
+
+      const statisticsResponse = await fetch(
+        `${baseUrl}/api/v1/relatorios/estatisticas?materia=${encodeURIComponent(reportBody.materia.toLowerCase())}`,
+        { headers: { Authorization: `Bearer ${coordinatorToken}` } },
+      );
+      assert.equal(statisticsResponse.status, 200);
+      const statistics = await statisticsResponse.json();
+      assert.ok(statistics.materias.includes(reportBody.materia));
+      assert.deepEqual(statistics.estatisticas_mensais, [
+        {
+          mes: today.slice(0, 7),
+          quantidade_relatorios: 1,
+          media: 4.5,
+          medias_aspectos: {
+            integracao_ambiente: 4,
+            socializacao: 5,
+          },
+        },
+      ]);
+
+      const studentStatisticsResponse = await fetch(
+        `${baseUrl}/api/v1/alunos/${studentOne.alunoId}/estatisticas?materia=${encodeURIComponent(reportBody.materia)}`,
+        { headers: { Authorization: `Bearer ${coordinatorToken}` } },
+      );
+      assert.equal(studentStatisticsResponse.status, 200);
+      const studentStatistics = await studentStatisticsResponse.json();
+      assert.deepEqual(studentStatistics.aluno, {
+        id: studentOne.alunoId,
+        matricula: `${enrollmentPrefix}-1`,
+        nome: "Usuário sintético aluno-1",
+        categoria_funcional: "AUTISMO",
+      });
+      assert.deepEqual(studentStatistics.aspectos, [
+        { codigo: "integracao_ambiente", nome: "Integração ao ambiente" },
+        { codigo: "socializacao", nome: "Socialização" },
+      ]);
+      assert.deepEqual(studentStatistics.estatisticas_mensais, [
+        {
+          mes: today.slice(0, 7),
+          quantidade_relatorios: 1,
+          media: 4.5,
+          medias_aspectos: {
+            integracao_ambiente: 4,
+            socializacao: 5,
+          },
+        },
+      ]);
 
       const mismatchedAspects = await fetch(
         `${baseUrl}/api/v1/relatorios`,

@@ -295,6 +295,18 @@ test(
             return [];
           },
         },
+        estatisticas: {
+          async consultarGeral() {
+            throw new Error(
+              "Consulta de estatísticas não esperada neste teste.",
+            );
+          },
+          async consultarAluno() {
+            throw new Error(
+              "Consulta de estatísticas não esperada neste teste.",
+            );
+          },
+        },
       });
       server = app.listen(0, "127.0.0.1");
       await once(server, "listening");
