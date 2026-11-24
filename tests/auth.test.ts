@@ -182,7 +182,7 @@ async function startApp(auth: AuthService): Promise<{
         throw new Error("Criação de relatório não esperada neste teste.");
       },
       async listar() {
-        return [];
+        return { items: [], nextCursor: null };
       },
     },
     estatisticas: {

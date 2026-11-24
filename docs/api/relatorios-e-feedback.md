@@ -58,8 +58,11 @@ Define criação/consulta de relatórios de acompanhamento, avaliações por asp
 **Acesso:** assistente autenticado; retorna somente relatórios criados por esse assistente.
 **Objetivo:** listar relatórios para consulta/exportação.
 
-**Parâmetros:** sem filtros ou paginação nesta versão. Sem registros, retorna lista vazia.
-**Erros:** `401`; `403`.
+**Parâmetros:** `limit` opcional (padrão `50`, máximo `100`) e `cursor` opaco opcional para solicitar a página seguinte. A ordenação é estável por data do relatório e ID público, ambos decrescentes.
+
+**Resposta `200`:** `{ "items": [...], "next_cursor": "..." }`. `next_cursor` é `null` quando não há outra página; `items` fica vazio quando não existem relatórios autorizados. A exportação CSV percorre as páginas até o fim.
+
+**Erros:** `400` limite/cursor inválido; `401`; `403`.
 
 ## Estatísticas
 
@@ -165,21 +168,26 @@ Aceita o mesmo filtro opcional `materia`. A resposta contém resumo público do 
 **Acesso:** coordenação. Na interface, alunos acessam o formulário de envio; a coordenação acessa somente a listagem de feedbacks.
 **Objetivo:** consultar feedbacks recebidos.
 
-**Resposta `200`:** lista completa em ordem decrescente de criação, contendo assunto, avaliação, comentário e nome/e-mail snapshot do autor para gestão administrativa. Sem registros, retorna lista vazia; sem paginação nesta versão.
-**Erros:** `401`; `403`.
+**Parâmetros:** `limit` opcional (padrão `50`, máximo `100`) e `cursor` opaco opcional. A ordenação estável é por data de criação e ID público, ambos decrescentes.
+
+**Resposta `200`:** `{ "items": [...], "next_cursor": "..." }`. `next_cursor` é `null` quando não há outra página; `items` fica vazio quando não existem feedbacks.
+**Erros:** `400` limite/cursor inválido; `401`; `403`.
 
 ```json
-[
-  {
-    "id": "fee_123",
-    "nome_snapshot": "Nome do usuário",
-    "email_snapshot": "usuario@example.edu.br",
-    "assunto": "Usabilidade do sistema",
-    "avaliacao": 5,
-    "comentario": "O fluxo ficou fácil de acompanhar.",
-    "criado_em": "2026-01-15T12:00:00.000Z"
-  }
-]
+{
+  "items": [
+    {
+      "id": "fee_123",
+      "nome_snapshot": "Nome do usuário",
+      "email_snapshot": "usuario@example.edu.br",
+      "assunto": "Usabilidade do sistema",
+      "avaliacao": 5,
+      "comentario": "O fluxo ficou fácil de acompanhar.",
+      "criado_em": "2026-01-15T12:00:00.000Z"
+    }
+  ],
+  "next_cursor": null
+}
 ```
 
 Os IDs são públicos opacos; a resposta não contém o ID interno do usuário nem o ID interno do feedback.

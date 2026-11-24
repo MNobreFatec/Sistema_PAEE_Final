@@ -4,9 +4,11 @@ import type {
   Feedback,
   FeedbackAdministrativo,
 } from "../models/Feedback.js";
+import type { CursorPage, PageRequest } from "../models/Pagination.js";
 import type { PerfilPaee } from "../models/Usuario.js";
 import type { FeedbackStore } from "../repositories/feedback.repository.js";
 import { criarFeedbackSchema } from "../schemas/feedback.schema.js";
+import { parsePaginationQuery } from "../schemas/pagination.schema.js";
 
 export interface FeedbackAtor {
   id: string;
@@ -15,7 +17,10 @@ export interface FeedbackAtor {
 
 export interface FeedbackServicePort {
   enviar(ator: FeedbackAtor, input: unknown): Promise<Feedback>;
-  listar(ator: FeedbackAtor): Promise<FeedbackAdministrativo[]>;
+  listar(
+    ator: FeedbackAtor,
+    query: unknown,
+  ): Promise<CursorPage<FeedbackAdministrativo>>;
 }
 
 function validationError(error: ZodError): ApiError {
@@ -55,8 +60,12 @@ export class FeedbackService implements FeedbackServicePort {
     return this.feedbacks.create(ator.id, parsedInput.data);
   }
 
-  listar(ator: FeedbackAtor): Promise<FeedbackAdministrativo[]> {
+  listar(
+    ator: FeedbackAtor,
+    query: unknown,
+  ): Promise<CursorPage<FeedbackAdministrativo>> {
     exigirCoordenacao(ator);
-    return this.feedbacks.list();
+    const pagination: PageRequest = parsePaginationQuery(query);
+    return this.feedbacks.list(pagination);
   }
 }

@@ -5,8 +5,11 @@ import {
   isCategoriaDeficiencia,
 } from "../models/Formulario.js";
 import type { Relatorio, SituacaoRelatorio, TipoRelatorio } from "../models/Relatorio.js";
+import type { CursorPage, PageRequest } from "../models/Pagination.js";
 import { SITUACOES_RELATORIO, TIPOS_RELATORIO } from "../models/Relatorio.js";
 import type { CriarRelatorioInput } from "../schemas/relatorio.schema.js";
+import { dateOnlySchema } from "../schemas/date.schema.js";
+import { decodePageCursor, encodePageCursor } from "../utils/pageCursor.js";
 
 export interface RelatorioQueryExecutor {
   query<Row extends QueryResultRow>(
@@ -28,7 +31,10 @@ export interface RelatorioStore {
     actorId: string,
     input: CriarRelatorioInput,
   ): Promise<Relatorio>;
-  listForAssistant(assistantId: string): Promise<Relatorio[]>;
+  listForAssistant(
+    assistantId: string,
+    pagination: PageRequest,
+  ): Promise<CursorPage<Relatorio>>;
 }
 
 interface IdRow extends QueryResultRow {
@@ -53,6 +59,8 @@ interface AspectRow extends QueryResultRow {
 
 interface ReportIdRow extends QueryResultRow {
   id: string;
+  public_id: string;
+  data_relatorio: string;
 }
 
 interface ReportRow extends QueryResultRow {
@@ -388,14 +396,24 @@ export class RelatorioRepository implements RelatorioStore {
     }
   }
 
-  async listForAssistant(assistantId: string): Promise<Relatorio[]> {
+  async listForAssistant(
+    assistantId: string,
+    pagination: PageRequest,
+  ): Promise<CursorPage<Relatorio>> {
     const assistantUuid = parsePublicId(assistantId, userPrefix);
     if (!assistantUuid) {
       throw new ApiError(401, "TOKEN_INVALIDO", "Token inválido ou expirado.");
     }
 
+    const cursor = decodePageCursor(
+      pagination.cursor,
+      (value) => dateOnlySchema.safeParse(value).success,
+    );
     const result = await this.pool.query<ReportIdRow>(
-      `SELECT relatorio.id_relatorio::text AS id
+      `SELECT
+         relatorio.id_relatorio::text AS id,
+         relatorio.public_id::text AS public_id,
+         relatorio.data_relatorio::text AS data_relatorio
        FROM public.relatorios AS relatorio
        JOIN public.usuarios AS assistente
          ON assistente.id_usuario = relatorio.id_assistente_autor
@@ -404,14 +422,38 @@ export class RelatorioRepository implements RelatorioStore {
        WHERE assistente.public_id = $1::uuid
          AND assistente.ativo = TRUE
          AND tipo.codigo = 'ASSISTENTE'
-       ORDER BY relatorio.data_relatorio DESC, relatorio.id_relatorio DESC`,
-      [assistantUuid],
+         AND (
+           $2::date IS NULL
+           OR (relatorio.data_relatorio, relatorio.public_id)
+             < ($2::date, $3::uuid)
+         )
+       ORDER BY relatorio.data_relatorio DESC, relatorio.public_id DESC
+       LIMIT $4::int`,
+      [
+        assistantUuid,
+        cursor?.sortValue ?? null,
+        cursor?.publicId ?? null,
+        pagination.limit + 1,
+      ],
     );
 
-    return this.loadReports(
+    const hasNextPage = result.rows.length > pagination.limit;
+    const pageRows = result.rows.slice(0, pagination.limit);
+    const items = await this.loadReports(
       this.pool,
-      result.rows.map((row) => row.id),
+      pageRows.map((row) => row.id),
     );
+    const lastRow = pageRows.at(-1);
+
+    return {
+      items,
+      nextCursor: hasNextPage && lastRow
+        ? encodePageCursor({
+            sortValue: lastRow.data_relatorio,
+            publicId: lastRow.public_id,
+          })
+        : null,
+    };
   }
 
   private async loadReports(
@@ -452,7 +494,7 @@ export class RelatorioRepository implements RelatorioStore {
        LEFT JOIN public.designacoes AS designacao
          ON designacao.id_designacao = relatorio.id_designacao
        WHERE relatorio.id_relatorio = ANY($1::bigint[])
-       ORDER BY relatorio.data_relatorio DESC, relatorio.id_relatorio DESC`,
+       ORDER BY array_position($1::bigint[], relatorio.id_relatorio)`,
       [internalIds],
     );
 

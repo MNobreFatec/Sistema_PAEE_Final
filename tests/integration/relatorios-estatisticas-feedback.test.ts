@@ -333,6 +333,36 @@ test(
       );
       assert.equal(mismatchedEvaluation.rowCount, 1);
 
+      const invalidReportPage = await fetch(
+        `${baseUrl}/api/v1/relatorios?limit=101`,
+        { headers: { Authorization: `Bearer ${assistantToken}` } },
+      );
+      assert.equal(invalidReportPage.status, 400);
+
+      const firstReportPageResponse = await fetch(
+        `${baseUrl}/api/v1/relatorios?limit=1`,
+        { headers: { Authorization: `Bearer ${assistantToken}` } },
+      );
+      assert.equal(firstReportPageResponse.status, 200);
+      const firstReportPage = await firstReportPageResponse.json() as {
+        items: Array<{ id: string }>;
+        next_cursor: string | null;
+      };
+      assert.equal(firstReportPage.items.length, 1);
+      assert.ok(firstReportPage.next_cursor);
+
+      const secondReportPageResponse = await fetch(
+        `${baseUrl}/api/v1/relatorios?limit=1&cursor=${encodeURIComponent(firstReportPage.next_cursor)}`,
+        { headers: { Authorization: `Bearer ${assistantToken}` } },
+      );
+      assert.equal(secondReportPageResponse.status, 200);
+      const secondReportPage = await secondReportPageResponse.json() as {
+        items: Array<{ id: string }>;
+        next_cursor: string | null;
+      };
+      assert.equal(secondReportPage.items.length, 1);
+      assert.notEqual(firstReportPage.items[0]?.id, secondReportPage.items[0]?.id);
+
       const statisticsResponse = await fetch(
         `${baseUrl}/api/v1/relatorios/estatisticas?materia=${encodeURIComponent(materia.toLowerCase())}`,
         { headers: { Authorization: `Bearer ${coordinatorToken}` } },
@@ -394,6 +424,22 @@ test(
         "criado_em",
         "id",
       ]);
+
+      const feedbackPageResponse = await fetch(
+        `${baseUrl}/api/v1/feedback?limit=1`,
+        { headers: { Authorization: `Bearer ${coordinatorToken}` } },
+      );
+      assert.equal(feedbackPageResponse.status, 200);
+      const feedbackPage = await feedbackPageResponse.json() as {
+        items: Array<{ id: string; nome_snapshot: string }>;
+        next_cursor: string | null;
+      };
+      assert.equal(feedbackPage.items.length, 1);
+      assert.equal(typeof feedbackPage.items[0]?.id, "string");
+      assert.ok(
+        feedbackPage.next_cursor === null ||
+          typeof feedbackPage.next_cursor === "string",
+      );
 
       const persistedFeedback = await pool.query<{
         nome_snapshot: string;

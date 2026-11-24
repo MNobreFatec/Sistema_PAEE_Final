@@ -24,6 +24,11 @@ interface Student {
   nome: string;
   matricula: string;
   categoria_deficiencia?: string | null;
+  categoria_funcional?: string | null;
+}
+
+interface DesignatedStudent extends Student {
+  id: string;
 }
 
 interface Designation {
@@ -40,9 +45,9 @@ interface Evaluation {
 }
 
 interface Report {
-  id_relatorio: number;
-  id_aluno: string;
-  categoria_deficiencia: string;
+  id: string;
+  aluno_id: string;
+  categoria_funcional: string;
   materia?: string | null;
   data_relatorio?: string | null;
   data_inicio?: string | null;
@@ -68,12 +73,18 @@ interface StudentStatistics {
 }
 
 interface FeedbackRow {
+  id: string;
   criado_em?: string | null;
-  nome?: string | null;
-  email?: string | null;
+  nome_snapshot: string;
+  email_snapshot: string;
   assunto: string;
   avaliacao: number;
   comentario: string;
+}
+
+interface CursorPage<T> {
+  items: T[];
+  next_cursor: string | null;
 }
 
 interface FormSummary {
@@ -113,6 +124,11 @@ const API = window.PAEE_API_URL || '';
 const token = () => sessionStorage.getItem('paee_token') || '';
 let currentUser: PaeeUser | null = null;
 let cachedReports: Report[] = [];
+let reportNextCursor: string | null = null;
+let reportsLoading = false;
+let cachedFeedback: FeedbackRow[] = [];
+let feedbackNextCursor: string | null = null;
+let feedbackLoading = false;
 const allowedTransitions: Record<string, string[]> = {
   ABERTA: ['EM_ANALISE', 'INDEFERIDA'],
   EM_ANALISE: ['EM_PREENCHIMENTO', 'INDEFERIDA'],
@@ -435,11 +451,11 @@ async function loadDesignatedReportStudents() {
   const select = getElement<HTMLSelectElement>('matricula');
   if (!select) return;
   try {
-    const students = await api<Student[]>('/api/alunos-designados');
+    const students = await api<DesignatedStudent[]>('/api/alunos-designados');
     select.replaceChildren(new Option('Selecione o aluno', ''));
     students.forEach(student => {
-      const option = new Option(`${student.matricula} — ${student.nome}`, student.matricula);
-      option.dataset.category = student.categoria_deficiencia || '';
+      const option = new Option(`${student.matricula} — ${student.nome}`, student.id);
+      option.dataset.category = student.categoria_funcional || student.categoria_deficiencia || '';
       select.add(option);
     });
     if (!students.length) select.replaceChildren(new Option('Nenhum aluno designado', ''));
@@ -488,7 +504,7 @@ function setupReports() {
           const saved = await api<Report>('/api/relatorios', {
           method: 'POST',
           body: JSON.stringify({
-              id_aluno: read('matricula'),
+              aluno_id: read('matricula'),
               data_relatorio: read('dataRelatorio'),
               materia: read('materia'),
             data_inicio: start,
@@ -501,7 +517,7 @@ function setupReports() {
             avaliacoes: evaluations,
           }),
         });
-        formMessage(form, `Relatório #${saved.id_relatorio} salvo.`);
+        formMessage(form, `Relatório ${saved.id} salvo.`);
         form.reset();
         if (reportDate) reportDate.value = today;
         studentSelect?.dispatchEvent(new Event('change'));
@@ -512,18 +528,22 @@ function setupReports() {
   getElement<HTMLButtonElement>('exportarRelatorios')?.addEventListener('click', exportReports);
   getElement<HTMLElement>('relatoriosResultado')?.addEventListener('click', event => {
     if (!(event.target instanceof Element)) return;
+    if (event.target.closest('.carregar-mais-relatorios')) {
+      void loadReports(true);
+      return;
+    }
     const button = event.target.closest<HTMLButtonElement>('.ver-relatorio');
     if (!button) return;
-    const report = cachedReports.find(row => String(row.id_relatorio) === button.dataset.id);
+    const report = cachedReports.find(row => row.id === button.dataset.id);
     const panel = getElement<HTMLElement>('detalhesRelatorio');
     const content = getElement<HTMLElement>('detalhesRelatorioConteudo');
     if (!report || !panel || !content) return;
-    const aspects = categoryFields[report.categoria_deficiencia || ''] || [];
+    const aspects = categoryFields[report.categoria_funcional || ''] || [];
     const evaluations = aspects.map(([key, label]) => {
       const value = report.avaliacoes?.[key] || {};
       return `<dt>${esc(label)}</dt><dd>Nota: ${esc(value.nota ?? '—')} · Comentário: ${esc(value.comentario || '—')}</dd>`;
     }).join('');
-    content.innerHTML = `<dl class="detail-list"><dt>Aluno</dt><dd>${esc(report.id_aluno)}</dd><dt>Categoria</dt><dd>${esc(categoryLabels[report.categoria_deficiencia] || report.categoria_deficiencia)}</dd><dt>Matéria</dt><dd>${esc(report.materia || '—')}</dd><dt>Data do relatório</dt><dd>${esc(report.data_relatorio || '—')}</dd><dt>Período</dt><dd>${esc(report.data_inicio || '—')} a ${esc(report.data_fim || '—')}</dd>${evaluations}<dt>Descrição</dt><dd>${esc(report.descricao || '—')}</dd></dl>`;
+    content.innerHTML = `<dl class="detail-list"><dt>ID do aluno</dt><dd>${esc(report.aluno_id)}</dd><dt>Categoria</dt><dd>${esc(categoryLabels[report.categoria_funcional] || report.categoria_funcional)}</dd><dt>Matéria</dt><dd>${esc(report.materia || '—')}</dd><dt>Data do relatório</dt><dd>${esc(report.data_relatorio || '—')}</dd><dt>Período</dt><dd>${esc(report.data_inicio || '—')} a ${esc(report.data_fim || '—')}</dd>${evaluations}<dt>Descrição</dt><dd>${esc(report.descricao || '—')}</dd></dl>`;
     panel.hidden = false;
   });
   getElement<HTMLButtonElement>('fecharDetalhesRelatorio')?.addEventListener('click', () => {
@@ -567,7 +587,7 @@ function setupStudentStatistics() {
         return `<div class="bar-group" aria-label="${esc(month.mes)}: média ${month.media.toFixed(2)} de 5"><strong>${month.media.toFixed(2)}</strong><div class="bar" style="height:${height}px"></div><span>${esc(month.mes)}</span><small>${month.quantidade_relatorios} relatório(s)${aspects ? `<br>${aspects}` : ''}</small></div>`;
       }).join('')
       : '<p class="muted">Não há avaliações para o aluno e matéria selecionados.</p>';
-    if (title) title.textContent = `${data.aluno.nome} — ${categoryLabels[data.aluno.categoria_deficiencia || ''] || 'categoria não informada'}`;
+    if (title) title.textContent = `${data.aluno.nome} — ${categoryLabels[data.aluno.categoria_funcional || data.aluno.categoria_deficiencia || ''] || 'categoria não informada'}`;
   };
   const loadStudentStatistics = async (matricula: string, selectedSubject = '') => {
     if (!matricula) {
@@ -616,17 +636,47 @@ function setupStudentStatistics() {
     if (message) message.textContent = errorMessage(error);
   });
 }
-async function loadReports() {
+async function loadReports(append = false) {
   const out = getElement<HTMLElement>('relatoriosResultado');
-  if (!out) return;
+  if (!out || reportsLoading || (append && !reportNextCursor)) return;
+  reportsLoading = true;
+  if (!append) {
+    cachedReports = [];
+    reportNextCursor = null;
+    out.textContent = 'Carregando relatórios...';
+  }
   try {
-    cachedReports = await api<Report[]>('/api/relatorios');
+    const params = new URLSearchParams({ limit: '50' });
+    if (append && reportNextCursor) params.set('cursor', reportNextCursor);
+    const page = await api<CursorPage<Report>>(`/api/relatorios?${params}`);
+    cachedReports = append
+      ? [...cachedReports, ...page.items]
+      : page.items;
+    reportNextCursor = page.next_cursor;
     out.innerHTML = cachedReports.length
-      ? `<div class="table-wrap"><table><thead><tr><th>ID</th><th>Matrícula</th><th>Categoria</th><th>Matéria</th><th>Data</th><th>Título</th><th>Período</th><th>Ações</th></tr></thead><tbody>${cachedReports.map(row => `<tr><td>#${row.id_relatorio}</td><td>${esc(row.id_aluno)}</td><td>${esc(categoryLabels[row.categoria_deficiencia] || row.categoria_deficiencia)}</td><td>${esc(row.materia || '—')}</td><td>${esc(row.data_relatorio || '—')}</td><td>${esc(row.titulo || 'Relatório PAEE')}</td><td>${esc(row.data_inicio)} a ${esc(row.data_fim)}</td><td><button type="button" class="btn secondary ver-relatorio" data-id="${row.id_relatorio}">Detalhes</button></td></tr>`).join('')}</tbody></table></div>`
+      ? `<div class="table-wrap"><table><thead><tr><th>ID</th><th>ID do aluno</th><th>Categoria</th><th>Matéria</th><th>Data</th><th>Título</th><th>Período</th><th>Ações</th></tr></thead><tbody>${cachedReports.map(row => `<tr><td>${esc(row.id)}</td><td>${esc(row.aluno_id)}</td><td>${esc(categoryLabels[row.categoria_funcional] || row.categoria_funcional)}</td><td>${esc(row.materia || '—')}</td><td>${esc(row.data_relatorio || '—')}</td><td>${esc(row.titulo || 'Relatório PAEE')}</td><td>${esc(row.data_inicio)} a ${esc(row.data_fim)}</td><td><button type="button" class="btn secondary ver-relatorio" data-id="${esc(row.id)}">Detalhes</button></td></tr>`).join('')}</tbody></table></div>${reportNextCursor ? '<button type="button" class="btn secondary carregar-mais-relatorios">Carregar mais relatórios</button>' : ''}`
       : '<p class="muted">Nenhum relatório salvo.</p>';
-  } catch (error) { out.textContent = errorMessage(error); }
+  } catch (error) {
+    if (append && cachedReports.length) {
+      const message = document.createElement('p');
+      message.className = 'message';
+      message.textContent = errorMessage(error);
+      out.append(message);
+    } else {
+      out.textContent = errorMessage(error);
+    }
+  } finally {
+    reportsLoading = false;
+  }
 }
 function setupFeedback() {
+  const out = getElement<HTMLElement>('feedbacksResultado');
+  out?.addEventListener('click', event => {
+    if (!(event.target instanceof Element)) return;
+    if (event.target.closest('.carregar-mais-feedback')) {
+      void loadFeedback(true);
+    }
+  });
   const form = getElement<HTMLFormElement>('feedbackForm');
   if (currentUser?.nivel_usuario !== 'ALUNO') return;
   form?.addEventListener('submit', event => {
@@ -655,15 +705,43 @@ export function togglePasswordVisibility(): void {
   button.setAttribute('aria-label', visible ? 'Ocultar senha' : 'Mostrar senha');
 }
 
-async function loadFeedback() {
+async function loadFeedback(append = false) {
   const out = getElement<HTMLElement>('feedbacksResultado');
-  if (!out || currentUser?.nivel_usuario !== 'COORDENADOR') return;
+  if (
+    !out ||
+    currentUser?.nivel_usuario !== 'COORDENADOR' ||
+    feedbackLoading ||
+    (append && !feedbackNextCursor)
+  ) return;
+  feedbackLoading = true;
+  if (!append) {
+    cachedFeedback = [];
+    feedbackNextCursor = null;
+    out.textContent = 'Carregando feedbacks...';
+  }
   try {
-    const rows = await api<FeedbackRow[]>('/api/feedback');
-    out.innerHTML = rows.length
-      ? `<div class="table-wrap"><table><thead><tr><th>Data</th><th>Usuário</th><th>Assunto</th><th>Avaliação</th><th>Comentário</th></tr></thead><tbody>${rows.map(row => `<tr><td>${dateText(row.criado_em)}</td><td>${esc(row.nome || row.email)}</td><td>${esc(row.assunto)}</td><td>${esc(row.avaliacao)}</td><td>${esc(row.comentario)}</td></tr>`).join('')}</tbody></table></div>`
+    const params = new URLSearchParams({ limit: '50' });
+    if (append && feedbackNextCursor) params.set('cursor', feedbackNextCursor);
+    const page = await api<CursorPage<FeedbackRow>>(`/api/feedback?${params}`);
+    cachedFeedback = append
+      ? [...cachedFeedback, ...page.items]
+      : page.items;
+    feedbackNextCursor = page.next_cursor;
+    out.innerHTML = cachedFeedback.length
+      ? `<div class="table-wrap"><table><thead><tr><th>Data</th><th>Usuário</th><th>Assunto</th><th>Avaliação</th><th>Comentário</th></tr></thead><tbody>${cachedFeedback.map(row => `<tr><td>${dateText(row.criado_em)}</td><td>${esc(row.nome_snapshot || row.email_snapshot)}</td><td>${esc(row.assunto)}</td><td>${esc(row.avaliacao)}</td><td>${esc(row.comentario)}</td></tr>`).join('')}</tbody></table></div>${feedbackNextCursor ? '<button type="button" class="btn secondary carregar-mais-feedback">Carregar mais feedbacks</button>' : ''}`
       : '<p class="muted">Nenhum feedback recebido.</p>';
-  } catch (error) { out.textContent = errorMessage(error); }
+  } catch (error) {
+    if (append && cachedFeedback.length) {
+      const message = document.createElement('p');
+      message.className = 'message';
+      message.textContent = errorMessage(error);
+      out.append(message);
+    } else {
+      out.textContent = errorMessage(error);
+    }
+  } finally {
+    feedbackLoading = false;
+  }
 }
 
 function setupFormsAndSignatures() {
@@ -1003,11 +1081,32 @@ async function exportReports() {
   if (!button) return;
   button.disabled = true;
   try {
-    const rows = await api<Report[]>('/api/relatorios');
-    if (!rows.length) throw new Error('Não há relatórios para exportar.');
-    const columns: (keyof Report)[] = ['id_relatorio', 'id_aluno', 'categoria_deficiencia', 'materia', 'data_relatorio', 'titulo', 'data_inicio', 'data_fim', 'avaliacoes', 'descricao'];
+    const columns: Array<{ key: keyof Report; label: string }> = [
+      { key: 'id', label: 'ID' },
+      { key: 'aluno_id', label: 'ID do aluno' },
+      { key: 'categoria_funcional', label: 'Categoria funcional' },
+      { key: 'materia', label: 'Matéria' },
+      { key: 'data_relatorio', label: 'Data do relatório' },
+      { key: 'titulo', label: 'Título' },
+      { key: 'data_inicio', label: 'Data inicial' },
+      { key: 'data_fim', label: 'Data final' },
+      { key: 'avaliacoes', label: 'Avaliações' },
+      { key: 'descricao', label: 'Descrição' },
+    ];
     const cell = (value: unknown) => `"${String(value && typeof value === 'object' ? JSON.stringify(value) : value ?? '').replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
-    const csv = '\uFEFF' + [columns.join(';'), ...rows.map(row => columns.map(key => cell(row[key])).join(';'))].join('\r\n');
+    const lines = [columns.map(column => cell(column.label)).join(';')];
+    let cursor: string | null = null;
+    do {
+      const params = new URLSearchParams({ limit: '100' });
+      if (cursor) params.set('cursor', cursor);
+      const page = await api<CursorPage<Report>>(`/api/relatorios?${params}`);
+      lines.push(...page.items.map(row =>
+        columns.map(column => cell(row[column.key])).join(';')
+      ));
+      cursor = page.next_cursor;
+    } while (cursor);
+    if (lines.length === 1) throw new Error('Não há relatórios para exportar.');
+    const csv = '\uFEFF' + lines.join('\r\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const link = document.createElement('a');
     link.href = url;

@@ -275,6 +275,8 @@ function createReportPool(
 test("serviço de relatórios valida o perfil e encaminha a identidade do assistente", async () => {
   let createdBy: string | undefined;
   let listedBy: string | undefined;
+  let listCalls = 0;
+  let listedLimit: number | undefined;
   let savedStudentId: string | undefined;
   const store: RelatorioStore = {
     async create(actorId, input) {
@@ -314,9 +316,11 @@ test("serviço de relatórios valida o perfil e encaminha a identidade do assist
         ],
       };
     },
-    async listForAssistant(assistantId) {
+    async listForAssistant(assistantId, pagination) {
+      listCalls += 1;
       listedBy = assistantId;
-      return [];
+      listedLimit = pagination.limit;
+      return { items: [], nextCursor: null };
     },
   };
   const service = new RelatorioService(store);
@@ -329,10 +333,26 @@ test("serviço de relatórios valida o perfil e encaminha a identidade do assist
   assert.equal(createdBy, assistantId);
   assert.equal(savedStudentId, relatorioValido.aluno_id);
   assert.deepEqual(
-    await service.listar({ id: assistantId, perfil: "ASSISTENTE" }),
-    [],
+    await service.listar(
+      { id: assistantId, perfil: "ASSISTENTE" },
+      { limit: "3" },
+    ),
+    { items: [], nextCursor: null },
   );
   assert.equal(listedBy, assistantId);
+  assert.equal(listedLimit, 3);
+  await assert.rejects(
+    async () =>
+      service.listar(
+        { id: assistantId, perfil: "ASSISTENTE" },
+        { limit: "101" },
+      ),
+    (error: unknown) =>
+      error instanceof ApiError &&
+      error.statusCode === 400 &&
+      error.code === "VALIDACAO_ERRO",
+  );
+  assert.equal(listCalls, 1);
 
   await assert.rejects(
     service.criar({ id: assistantId, perfil: "COORDENADOR" }, relatorioValido),
@@ -485,8 +505,19 @@ test("repositório lista relatórios com escopo do assistente e sem consulta N+1
           ? { text: queryText }
           : { text: queryText, values },
       );
-      if (queryText.includes("SELECT relatorio.id_relatorio::text AS id")) {
-        const rows: QueryResultRow[] = [{ id: "40" }];
+      if (queryText.includes("LIMIT $4::int")) {
+        const rows: QueryResultRow[] = [
+          {
+            id: "40",
+            public_id: "11111111-1111-4111-8111-111111111111",
+            data_relatorio: "2026-02-28",
+          },
+          {
+            id: "41",
+            public_id: "22222222-2222-4222-8222-222222222222",
+            data_relatorio: "2026-02-27",
+          },
+        ];
         return { rows: rows as Row[] };
       }
       if (queryText.includes("FROM public.relatorios AS relatorio")) {
@@ -499,14 +530,22 @@ test("repositório lista relatórios com escopo do assistente e sem consulta N+1
     },
   };
   const repository = new RelatorioRepository(pool);
-  const reports = await repository.listForAssistant(
+  const page = await repository.listForAssistant(
     "usr_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    { limit: 1 },
   );
 
-  assert.equal(reports.length, 1);
-  assert.equal(reports[0]?.id, "rel_11111111-1111-4111-8111-111111111111");
+  assert.equal(page.items.length, 1);
+  assert.equal(page.items[0]?.id, "rel_11111111-1111-4111-8111-111111111111");
+  assert.ok(page.nextCursor);
   assert.equal(queries.length, 3);
-  assert.deepEqual(queries[0]?.values, ["bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"]);
+  assert.deepEqual(queries[0]?.values, [
+    "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    null,
+    null,
+    2,
+  ]);
   assert.match(queries[0]?.text ?? "", /assistente\.public_id = \$1::uuid/);
   assert.match(queries[0]?.text ?? "", /relatorio\.id_assistente_autor/);
+  assert.match(queries[0]?.text ?? "", /LIMIT \$4::int/);
 });

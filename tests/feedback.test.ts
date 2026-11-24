@@ -9,6 +9,7 @@ import {
 } from "../src/repositories/feedback.repository.js";
 import { criarFeedbackSchema } from "../src/schemas/feedback.schema.js";
 import { FeedbackService } from "../src/services/feedback.service.js";
+import { encodePageCursor } from "../src/utils/pageCursor.js";
 
 const userId = "usr_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const normalizedFeedback = {
@@ -51,6 +52,7 @@ function feedbackRow(): QueryResultRow {
     avaliacao: 5,
     comentario: "O fluxo ficou fácil de acompanhar.",
     criado_em: new Date("2026-11-24T12:00:00.000Z"),
+    cursor_criado_em: "2026-11-24 12:00:00+00",
   };
 }
 
@@ -113,13 +115,20 @@ test("repositório cria feedback com identidade consultada no servidor e parâme
   );
 });
 
-test("repositório lista somente campos administrativos e ordena do mais recente", async () => {
-  const { executor, calls } = createExecutor(() => [feedbackRow()]);
+test("repositório limita a página e retorna cursor para continuar a listagem", async () => {
+  const { executor, calls } = createExecutor(() => [
+    feedbackRow(),
+    {
+      ...feedbackRow(),
+      public_id: "22222222-2222-4222-8222-222222222222",
+      cursor_criado_em: "2026-11-23 12:00:00+00",
+    },
+  ]);
   const repository = new FeedbackRepository(executor);
 
-  const feedbacks = await repository.list();
+  const page = await repository.list({ limit: 1 });
 
-  assert.deepEqual(feedbacks, [
+  assert.deepEqual(page.items, [
     {
       id: "fee_11111111-1111-4111-8111-111111111111",
       nomeSnapshot: "Usuário de teste",
@@ -130,8 +139,51 @@ test("repositório lista somente campos administrativos e ordena do mais recente
       criadoEm: "2026-11-24T12:00:00.000Z",
     },
   ]);
-  assert.match(calls[0]?.text ?? "", /ORDER BY criado_em DESC, id_feedback DESC/);
+  assert.ok(page.nextCursor);
+  assert.deepEqual(calls[0]?.values, [null, null, 2]);
+  assert.match(calls[0]?.text ?? "", /ORDER BY criado_em DESC, public_id DESC/);
+  assert.match(calls[0]?.text ?? "", /LIMIT \$3::int/);
   assert.doesNotMatch(calls[0]?.text ?? "", /id_usuario/);
+});
+
+test("repositório rejeita cursor inválido antes de consultar o banco", async () => {
+  let queries = 0;
+  const { executor } = createExecutor(() => {
+    queries += 1;
+    return [];
+  });
+  const repository = new FeedbackRepository(executor);
+
+  await assert.rejects(
+    repository.list({ limit: 50, cursor: "inválido" }),
+    (error: unknown) =>
+      error instanceof ApiError &&
+      error.statusCode === 400 &&
+      error.code === "VALIDACAO_ERRO",
+  );
+  assert.equal(queries, 0);
+});
+
+test("repositório rejeita timestamp de cursor impossível sem consultar o banco", async () => {
+  let queries = 0;
+  const { executor } = createExecutor(() => {
+    queries += 1;
+    return [];
+  });
+  const repository = new FeedbackRepository(executor);
+  const cursor = encodePageCursor({
+    sortValue: "2026-02-31 12:00:00+00",
+    publicId: "11111111-1111-4111-8111-111111111111",
+  });
+
+  await assert.rejects(
+    repository.list({ limit: 50, cursor }),
+    (error: unknown) =>
+      error instanceof ApiError &&
+      error.statusCode === 400 &&
+      error.code === "VALIDACAO_ERRO",
+  );
+  assert.equal(queries, 0);
 });
 
 test("repositório rejeita ator inválido ou que não pode mais enviar feedback", async () => {
@@ -179,7 +231,7 @@ test("serviço permite somente perfis aprovados e deriva autoria do ator", async
     },
     async list() {
       listCalls += 1;
-      return [];
+      return { items: [], nextCursor: null };
     },
   };
   const service = new FeedbackService(store);
@@ -212,10 +264,22 @@ test("serviço permite somente perfis aprovados e deriva autoria do ator", async
 
   assert.deepEqual(await service.listar(
     { id: "usr_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", perfil: "COORDENADOR" },
-  ), []);
+    {},
+  ), { items: [], nextCursor: null });
   assert.equal(listCalls, 1);
   await assert.rejects(
-    async () => service.listar({ id: userId, perfil: "PROFESSOR" }),
+    async () => service.listar(
+      { id: "usr_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", perfil: "COORDENADOR" },
+      { limit: "101" },
+    ),
+    (error: unknown) =>
+      error instanceof ApiError &&
+      error.statusCode === 400 &&
+      error.code === "VALIDACAO_ERRO",
+  );
+  assert.equal(listCalls, 1);
+  await assert.rejects(
+    async () => service.listar({ id: userId, perfil: "PROFESSOR" }, {}),
     (error: unknown) =>
       error instanceof ApiError &&
       error.statusCode === 403 &&

@@ -1,8 +1,10 @@
 import type { ZodError } from "zod";
 import { ApiError } from "../errors/ApiError.js";
 import type { Relatorio } from "../models/Relatorio.js";
+import type { CursorPage } from "../models/Pagination.js";
 import type { PerfilPaee } from "../models/Usuario.js";
 import type { RelatorioStore } from "../repositories/relatorio.repository.js";
+import { parsePaginationQuery } from "../schemas/pagination.schema.js";
 import { criarRelatorioSchema } from "../schemas/relatorio.schema.js";
 
 export interface RelatorioAtor {
@@ -12,7 +14,7 @@ export interface RelatorioAtor {
 
 export interface RelatorioServicePort {
   criar(ator: RelatorioAtor, input: unknown): Promise<Relatorio>;
-  listar(ator: RelatorioAtor): Promise<Relatorio[]>;
+  listar(ator: RelatorioAtor, query: unknown): Promise<CursorPage<Relatorio>>;
 }
 
 function validationError(error: ZodError): ApiError {
@@ -46,8 +48,14 @@ export class RelatorioService implements RelatorioServicePort {
     return this.relatorios.create(ator.id, parsedInput.data);
   }
 
-  listar(ator: RelatorioAtor): Promise<Relatorio[]> {
+  listar(
+    ator: RelatorioAtor,
+    query: unknown,
+  ): Promise<CursorPage<Relatorio>> {
     exigirAssistente(ator);
-    return this.relatorios.listForAssistant(ator.id);
+    return this.relatorios.listForAssistant(
+      ator.id,
+      parsePaginationQuery(query),
+    );
   }
 }

@@ -57,12 +57,16 @@ export function createRelatorioController(
     }
   };
 
-  const listar: RelatorioHandler = async (_request, response, next) => {
+  const listar: RelatorioHandler = async (request, response, next) => {
     try {
-      const relatorios = await service.listar(
+      const page = await service.listar(
         response.locals.authenticatedUser,
+        request.query,
       );
-      response.status(200).json(relatorios.map(toResponse));
+      response.status(200).json({
+        items: page.items.map(toResponse),
+        next_cursor: page.nextCursor,
+      });
     } catch (error) {
       next(error);
     }

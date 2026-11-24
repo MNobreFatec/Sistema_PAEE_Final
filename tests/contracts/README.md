@@ -17,7 +17,7 @@ Este catálogo registra exemplos reproduzíveis e sintéticos para orientar os f
 - Uma resposta de erro nunca expõe SQL, stack trace, senha, hash, token, caminho local, chave do Storage ou dado de outro aluno.
 - Testar pelo menos um acesso permitido e um negado para cada recurso protegido.
 - ID de outro usuário em um recurso com escopo de propriedade/designação retorna `404`; perfil sem acesso à operação retorna `403`.
-- Nenhuma listagem desta versão usa paginação; confirmar que somente registros autorizados são retornados.
+- As listagens de relatórios e feedback usam cursor; verificar limites, continuidade entre páginas e escopo autorizado. As demais listagens continuam sem paginação.
 
 ## Autenticação e usuários
 
@@ -134,7 +134,7 @@ Este catálogo registra exemplos reproduzíveis e sintéticos para orientar os f
 
 ### `POST /api/v1/feedback` e `GET /api/v1/feedback`
 
-- Aluno, assistente ou professor autenticado envia assunto permitido, avaliação inteira de 1–5 e comentário: `201`.
+- Aluno autenticado envia assunto permitido, avaliação inteira de 1–5 e comentário: `201`; assistente, professor e coordenação recebem `403`.
 - Coordenação não envia feedback (`403`); somente coordenação consulta a lista.
 - Identidade (usuário/nome/e-mail) vem da sessão; body com identidade arbitrária é rejeitado.
 - Assunto fora de `Atendimento`, `Usabilidade do sistema`, `Sugestão` e `Outro`, avaliação inválida ou comentário vazio: `400`.

@@ -50,12 +50,16 @@ export function createFeedbackController(service: FeedbackServicePort) {
     }
   };
 
-  const listar: FeedbackHandler = async (_request, response, next) => {
+  const listar: FeedbackHandler = async (request, response, next) => {
     try {
-      const feedbacks = await service.listar(
+      const page = await service.listar(
         response.locals.authenticatedUser,
+        request.query,
       );
-      response.status(200).json(feedbacks.map(toAdministrativeResponse));
+      response.status(200).json({
+        items: page.items.map(toAdministrativeResponse),
+        next_cursor: page.nextCursor,
+      });
     } catch (error) {
       next(error);
     }

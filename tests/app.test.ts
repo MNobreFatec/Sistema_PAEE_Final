@@ -53,6 +53,7 @@ let relatorioCreateCalls = 0;
 let relatorioCreateActorId: string | undefined;
 let relatorioListCalls = 0;
 let relatorioListActorId: string | undefined;
+let relatorioListQuery: unknown;
 let estatisticaGeralCalls = 0;
 let estatisticaGeralActorId: string | undefined;
 let estatisticaGeralMateria: unknown;
@@ -298,10 +299,11 @@ const relatorios: RelatorioServicePort = {
     relatorioCreateActorId = ator.id;
     return relatorioFixture;
   },
-  async listar(ator) {
+  async listar(ator, query) {
     relatorioListCalls += 1;
     relatorioListActorId = ator.id;
-    return [];
+    relatorioListQuery = query;
+    return { items: [], nextCursor: null };
   },
 };
 
@@ -372,9 +374,9 @@ const feedbacks: FeedbackServicePort = {
     feedbackSendActorId = ator.id;
     return { ...feedbackFixture, usuarioId: ator.id };
   },
-  async listar() {
+  async listar(_ator, _query) {
     feedbackListCalls += 1;
-    return [feedbackAdminFixture];
+    return { items: [feedbackAdminFixture], nextCursor: null };
   },
 };
 
@@ -532,13 +534,14 @@ test("relatórios exigem assistente e usam a identidade autenticada", async () =
   assert.equal(forbidden.status, 403);
   assert.equal(relatorioListCalls, 0);
 
-  const listed = await fetch(`${baseUrl}/api/v1/relatorios?assistente_id=${alunoId}`, {
+  const listed = await fetch(`${baseUrl}/api/v1/relatorios?assistente_id=${alunoId}&limit=2`, {
     headers: { Authorization: "Bearer assistente-token" },
   });
   assert.equal(listed.status, 200);
-  assert.deepEqual(await listed.json(), []);
+  assert.deepEqual(await listed.json(), { items: [], next_cursor: null });
   assert.equal(relatorioListCalls, 1);
   assert.equal(relatorioListActorId, assistenteId);
+  assert.equal(Reflect.get(relatorioListQuery as object, "limit"), "2");
 
   const created = await fetch(`${baseUrl}/api/v1/relatorios`, {
     method: "POST",
@@ -694,8 +697,8 @@ test("feedback deriva autoria da sessão e restringe leitura à coordenação", 
     headers: { Authorization: "Bearer coordenador-token" },
   });
   assert.equal(listed.status, 200);
-  assert.deepEqual(await listed.json(), [
-    {
+  assert.deepEqual(await listed.json(), {
+    items: [{
       id: feedbackFixture.id,
       nome_snapshot: "Aluno de teste",
       email_snapshot: "aluno@exemplo.edu.br",
@@ -703,8 +706,9 @@ test("feedback deriva autoria da sessão e restringe leitura à coordenação", 
       avaliacao: 5,
       comentario: "O fluxo ficou fácil de acompanhar.",
       criado_em: "2026-11-23T12:00:00.000Z",
-    },
-  ]);
+    }],
+    next_cursor: null,
+  });
   assert.equal(feedbackListCalls, 1);
 });
 

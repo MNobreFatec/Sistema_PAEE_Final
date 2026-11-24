@@ -12,8 +12,9 @@ Não usar credenciais reais ou dados institucionais neste ambiente.
 2. Confirmar que a extensão ou função `gen_random_uuid()` está disponível.
 3. Revisar `001_initial_schema.sql`, `002_troca_senha_obrigatoria.sql` e compará-los
    com `database/schema/data-model.md`.
-4. Executar `001_initial_schema.sql` e depois `002_troca_senha_obrigatoria.sql`
-   pelo SQL Editor ou pelo mecanismo de migrations escolhido pela equipe.
+4. Executar `001_initial_schema.sql`, `002_troca_senha_obrigatoria.sql` e
+   `003_cursor_pagination_indexes.sql` pelo SQL Editor ou pelo mecanismo de
+   migrations escolhido pela equipe.
 5. Conferir tabelas, foreign keys, índices, constraints, seeds, RLS e revogação
    das roles `anon` e `authenticated`.
 6. Registrar em qual projeto e em qual data a migration foi aplicada.
@@ -49,6 +50,9 @@ público como procedimento de recuperação.
 ## Próximas alterações
 
 - Não editar uma migration já aplicada em ambiente compartilhado.
+- Ambientes que já aplicaram `001_initial_schema.sql` e
+  `002_troca_senha_obrigatoria.sql` devem aplicar somente
+  `003_cursor_pagination_indexes.sql`; não reaplicar migrations anteriores.
 - Criar um novo arquivo numerado para cada alteração posterior.
 - Alterações manuais no painel devem virar migration revisada no repositório.
 - Testar toda alteração em banco descartável antes de aplicar em ambiente compartilhado.
@@ -110,8 +114,8 @@ Antes da primeira aplicação real no ambiente isolado:
 
 1. Confirme o nome do projeto Supabase.
 2. Confirme que o banco está vazio e separado de dados reais.
-3. Aplique `001_initial_schema.sql` e, em seguida,
-   `002_troca_senha_obrigatoria.sql`.
+3. Aplique `001_initial_schema.sql`, `002_troca_senha_obrigatoria.sql` e
+   `003_cursor_pagination_indexes.sql`, nessa ordem.
 4. Confira tabelas, colunas, tipos, FKs, índices, constraints, seeds, RLS e
    revogações das roles `anon` e `authenticated`.
 5. Execute o teste integrado com a variável opt-in.
