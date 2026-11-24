@@ -90,16 +90,19 @@ test("relatório converte situação legada e rejeita período, nota e aspectos 
     }).success,
     false,
   );
-  assert.equal(
-    criarRelatorioSchema.safeParse({
-      ...relatorioValido,
-      avaliacoes: {
-        adaptacao_ambiente: { nota: 5.5 },
-        ferramentas_auxilio: { nota: 5 },
-      },
-    }).success,
-    false,
-  );
+  for (const nota of [0, 6, 5.5, "5", true]) {
+    assert.equal(
+      criarRelatorioSchema.safeParse({
+        ...relatorioValido,
+        avaliacoes: {
+          adaptacao_ambiente: { nota },
+          ferramentas_auxilio: { nota: 5 },
+        },
+      }).success,
+      false,
+      `nota inválida: ${String(nota)}`,
+    );
+  }
   assert.equal(
     criarRelatorioSchema.safeParse({
       ...relatorioValido,
