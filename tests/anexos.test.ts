@@ -203,6 +203,38 @@ test("upload compensa falha de metadados e remove objeto anterior só após subs
   assert.deepEqual(replaced.calls.removes, [previous.storagePath]);
 });
 
+test("upload bloqueia perfil, estado ou assinatura incompatível antes do Storage", async () => {
+  const { calls, service } = createService({
+    form: createFormulario({ status: "AGUARDANDO_ASSINATURAS" }),
+  });
+  await assert.rejects(
+    service.upload(formularioId, actor, {
+      buffer: pdf,
+      originalname: "laudo.pdf",
+      mimetype: "application/pdf",
+    }),
+    (error: unknown) =>
+      error instanceof ApiError && error.statusCode === 409,
+  );
+  assert.equal(calls.puts.length, 0);
+
+  const unauthorized = createService();
+  await assert.rejects(
+    unauthorized.service.upload(
+      formularioId,
+      { ...actor, perfil: "ALUNO" },
+      {
+        buffer: pdf,
+        originalname: "laudo.pdf",
+        mimetype: "application/pdf",
+      },
+    ),
+    (error: unknown) =>
+      error instanceof ApiError && error.statusCode === 403,
+  );
+  assert.equal(unauthorized.calls.puts.length, 0);
+});
+
 test("download autoriza o formulário antes de buscar o anexo ou o objeto privado", async () => {
   let storageReads = 0;
   const storage: PrivateObjectStorage = {
@@ -253,6 +285,41 @@ test("download autoriza o formulário antes de buscar o anexo ou o objeto privad
   assert.equal(result.filename, "laudo.pdf");
   assert.deepEqual(result.file, pdf);
   assert.equal(result.contentType, "application/pdf");
+});
+
+test("download não lê Storage quando o bucket do metadado diverge da configuração", async () => {
+  let storageReads = 0;
+  const service = new AnexoService(
+    {
+      async put() {},
+      async remove() {},
+      async get() {
+        storageReads += 1;
+        return pdf;
+      },
+    },
+    {
+      async saveMetadata() {
+        throw new Error("save não esperado");
+      },
+      async findByIdAndForm() {
+        return createPersistedAnexo({ storageBucket: "unexpected-bucket" });
+      },
+    },
+    {
+      async obter() {
+        return createFormulario();
+      },
+    },
+    storageBucket,
+  );
+
+  await assert.rejects(
+    service.download(formularioId, anexoId, actor),
+    (error: unknown) =>
+      error instanceof ApiError && error.code === "ANEXO_INCONSISTENTE",
+  );
+  assert.equal(storageReads, 0);
 });
 
 test("repositório grava metadados sob lock e reverte quando há assinatura", async () => {
@@ -415,4 +482,48 @@ test("adaptador de Storage usa autenticação de servidor e rejeita caminhos inv
     error instanceof ApiError && error.code === "CAMINHO_STORAGE_INVALIDO",
   );
   assert.equal(requests.length, 1);
+});
+
+test("adaptador de Storage não expõe erros remotos, credenciais ou caminhos", async () => {
+  const sensitiveValues = [
+    "https://example.supabase.co",
+    "server-only-key",
+    `${formularioId.slice(4)}/private.pdf`,
+    "remote-secret-error",
+  ];
+  const storage = new SupabasePrivateObjectStorage(
+    {
+      url: "https://example.supabase.co",
+      serviceRoleKey: "server-only-key",
+      bucket: storageBucket,
+    },
+    async () =>
+      new Response("remote-secret-error", {
+        status: 403,
+      }),
+  );
+
+  await assert.rejects(
+    storage.get(`${formularioId.slice(4)}/private.pdf`),
+    (error: unknown) => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.statusCode, 503);
+      assert.equal(error.code, "STORAGE_INDISPONIVEL");
+      for (const sensitiveValue of sensitiveValues) {
+        assert.equal(error.message.includes(sensitiveValue), false);
+      }
+      return true;
+    },
+  );
+
+  const unavailable = new SupabasePrivateObjectStorage({
+    bucket: storageBucket,
+  });
+  await assert.rejects(
+    unavailable.get(`${formularioId.slice(4)}/private.pdf`),
+    (error: unknown) =>
+      error instanceof ApiError &&
+      error.statusCode === 503 &&
+      error.code === "STORAGE_INDISPONIVEL",
+  );
 });
