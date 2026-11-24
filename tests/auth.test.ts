@@ -139,7 +139,7 @@ async function startApp(auth: AuthService): Promise<{
         return [];
       },
       async obter() {
-        return null;
+        throw new Error("Consulta de solicitação não esperada neste teste.");
       },
       async listarHistorico() {
         return [];
@@ -149,6 +149,34 @@ async function startApp(auth: AuthService): Promise<{
       },
     },
     designacoes,
+    formularios: {
+      async listar() {
+        return [];
+      },
+      async obter() {
+        throw new Error("Consulta de formulário não esperada neste teste.");
+      },
+      async listarSecoes() {
+        throw new Error("Consulta de seções não esperada neste teste.");
+      },
+      async salvarSecao() {
+        throw new Error("Gravação de seção não esperada neste teste.");
+      },
+      async assinar() {
+        throw new Error("Assinatura não esperada neste teste.");
+      },
+      async aprovar() {
+        throw new Error("Aprovação não esperada neste teste.");
+      },
+    },
+    anexos: {
+      async upload() {
+        throw new Error("Upload de anexo não esperado neste teste.");
+      },
+      async download() {
+        throw new Error("Download de anexo não esperado neste teste.");
+      },
+    },
   }).listen(0);
   await once(server, "listening");
 

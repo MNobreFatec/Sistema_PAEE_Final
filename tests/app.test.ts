@@ -3,6 +3,9 @@ import { once } from "node:events";
 import type { Server } from "node:http";
 import { after, before, test } from "node:test";
 import { createApp } from "../src/app.js";
+import type { AnexoServicePort } from "../src/services/anexo.service.js";
+import type { FormularioServicePort } from "../src/services/formulario.service.js";
+import { secaoFormularioSchema } from "../src/schemas/formulario.schema.js";
 import type { DesignacaoServicePort } from "../src/services/designacao.service.js";
 import type { SolicitacaoService } from "../src/services/solicitacao.service.js";
 
@@ -28,11 +31,26 @@ let designacaoCreateAssistenteId: string | undefined;
 let designacaoListCalls = 0;
 let assignedStudentsCalls = 0;
 let assignedStudentsActorId: string | undefined;
+let formularioReadCalls = 0;
+let formularioReadActorId: string | undefined;
+let formularioListCalls = 0;
+let formularioSectionsCalls = 0;
+let formularioSectionsRequestedId: string | undefined;
+let formularioSectionsActorId: string | undefined;
+let formularioSaveCalls = 0;
+let formularioSaveActorId: string | undefined;
+let formularioSaveSection: string | undefined;
+let anexoUploadCalls = 0;
+let anexoUploadActorId: string | undefined;
+let anexoDownloadCalls = 0;
+let anexoDownloadActorId: string | undefined;
 
 const alunoId = "usr_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const coordenadorId = "usr_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const assistenteId = "usr_cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const designacaoAlunoId = "alu_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const formularioId = "frm_11111111-1111-4111-8111-111111111111";
+const anexoId = "ane_22222222-2222-4222-8222-222222222222";
 
 const solicitacoes: Pick<
   SolicitacaoService,
@@ -111,6 +129,117 @@ const designacoes: DesignacaoServicePort = {
   },
 };
 
+const formularios: FormularioServicePort = {
+  async listar() {
+    formularioListCalls += 1;
+    return [
+      {
+        id: formularioId,
+        solicitacaoId: "sol_22222222-2222-4222-8222-222222222222",
+        status: "EM_PREENCHIMENTO",
+        criadoEm: "2026-11-23T12:00:00.000Z",
+        atualizadoEm: "2026-11-23T12:00:00.000Z",
+      },
+    ];
+  },
+  async obter(id, ator) {
+    formularioReadCalls += 1;
+    formularioReadActorId = ator.id;
+    return {
+      id,
+      solicitacaoId: "sol_22222222-2222-4222-8222-222222222222",
+      assistenteAutorId: assistenteId,
+      status: "EM_PREENCHIMENTO",
+      criadoEm: "2026-11-23T12:00:00.000Z",
+      atualizadoEm: "2026-11-23T12:00:00.000Z",
+      secoes: [
+        {
+          nome: "socializacao",
+          conteudo: { nota: 4, comentario: "Texto de avaliação." },
+          atualizadoPor: assistenteId,
+          atualizadoEm: "2026-11-23T12:00:00.000Z",
+        },
+      ],
+      assinaturas: [],
+      anexo: null,
+    };
+  },
+  async listarSecoes(id, ator) {
+    formularioSectionsCalls += 1;
+    formularioSectionsRequestedId = id;
+    formularioSectionsActorId = ator.id;
+    return [
+      {
+        nome: "socializacao",
+        conteudo: { nota: 4, comentario: "Texto de avaliação." },
+        atualizadoPor: ator.id,
+        atualizadoEm: "2026-11-23T12:15:00.000Z",
+      },
+    ];
+  },
+  async salvarSecao(id, nome, conteudo, ator) {
+    formularioSaveCalls += 1;
+    formularioSaveActorId = ator.id;
+    formularioSaveSection = nome;
+    const section = secaoFormularioSchema.parse({ nome, conteudo });
+    return {
+      ...section,
+      atualizadoPor: ator.id,
+      atualizadoEm: "2026-11-23T12:30:00.000Z",
+    };
+  },
+  async assinar(id, ator) {
+    if (ator.perfil !== "COORDENADOR" && ator.perfil !== "ASSISTENTE") {
+      throw new Error("Perfil não assinante não deveria chegar ao serviço.");
+    }
+
+    return {
+      id: "asi_11111111-1111-4111-8111-111111111111",
+      formularioId: id,
+      usuarioId: ator.id,
+      papel: ator.perfil,
+      assinadoEm: "2026-11-23T12:40:00.000Z",
+    };
+  },
+  async aprovar(id) {
+    return {
+      id,
+      solicitacaoId: "sol_22222222-2222-4222-8222-222222222222",
+      assistenteAutorId: assistenteId,
+      status: "APROVADO",
+      criadoEm: "2026-11-23T12:00:00.000Z",
+      atualizadoEm: "2026-11-23T12:45:00.000Z",
+      secoes: [],
+      assinaturas: [],
+      anexo: null,
+    };
+  },
+};
+
+const anexos: AnexoServicePort = {
+  async upload(_formularioId, actor, file) {
+    anexoUploadCalls += 1;
+    anexoUploadActorId = actor.id;
+    assert.equal(file.mimetype, "application/pdf");
+    return {
+      id: anexoId,
+      nomeOriginal: file.originalname,
+      contentType: "application/pdf",
+      tamanhoBytes: String(file.buffer.length),
+      enviadoEm: "2026-11-23T12:50:00.000Z",
+    };
+  },
+  async download(_formularioId, _attachmentId, actor) {
+    anexoDownloadCalls += 1;
+    anexoDownloadActorId = actor.id;
+    return {
+      file: Buffer.from("%PDF-1.7\nsynthetic"),
+      filename: "laudo.pdf",
+      contentType: "application/pdf",
+    };
+  },
+};
+
 before(async () => {
   const database = {
     async query() {
@@ -185,6 +314,8 @@ before(async () => {
     users,
     solicitacoes,
     designacoes,
+    formularios,
+    anexos,
   }).listen(0);
   await once(server, "listening");
 
@@ -512,6 +643,256 @@ test("GET /designacoes é administrativo e alunos-designados usa o assistente au
   assert.deepEqual(await assignedStudents.json(), []);
   assert.equal(assignedStudentsCalls, 1);
   assert.equal(assignedStudentsActorId, assistenteId);
+});
+
+test("GET /formularios/:id protege o acesso e não expõe metadados internos", async () => {
+  const deniedList = await fetch(`${baseUrl}/api/v1/formularios`, {
+    headers: { Authorization: "Bearer aluno-token" },
+  });
+  assert.equal(deniedList.status, 403);
+  assert.equal(formularioListCalls, 0);
+
+  const list = await fetch(`${baseUrl}/api/v1/formularios`, {
+    headers: { Authorization: "Bearer assistente-token" },
+  });
+  assert.equal(list.status, 200);
+  assert.deepEqual(await list.json(), [
+    {
+      id: formularioId,
+      solicitacao_id: "sol_22222222-2222-4222-8222-222222222222",
+      status: "EM_PREENCHIMENTO",
+      criado_em: "2026-11-23T12:00:00.000Z",
+      atualizado_em: "2026-11-23T12:00:00.000Z",
+    },
+  ]);
+  assert.equal(formularioListCalls, 1);
+
+  const path = `/api/v1/formularios/${formularioId}`;
+  const anonymous = await fetch(`${baseUrl}${path}`);
+  assert.equal(anonymous.status, 401);
+
+  const forbidden = await fetch(`${baseUrl}${path}`, {
+    headers: { Authorization: "Bearer aluno-token" },
+  });
+  assert.equal(forbidden.status, 403);
+  assert.equal(formularioReadCalls, 0);
+
+  const response = await fetch(`${baseUrl}${path}`, {
+    headers: { Authorization: "Bearer assistente-token" },
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.id, formularioId);
+  assert.equal(body.secoes[0].nome, "socializacao");
+  assert.deepEqual(body.secoes[0].conteudo, {
+    nota: 4,
+    comentario: "Texto de avaliação.",
+  });
+  assert.equal("assistente_autor_id" in body, false);
+  assert.equal("storage_path" in body, false);
+  assert.equal(formularioReadActorId, assistenteId);
+
+  const sectionsPath = `${path}/secoes`;
+  const sectionsDenied = await fetch(`${baseUrl}${sectionsPath}`, {
+    headers: { Authorization: "Bearer aluno-token" },
+  });
+  assert.equal(sectionsDenied.status, 403);
+  assert.equal(formularioSectionsCalls, 0);
+
+  const sections = await fetch(`${baseUrl}${sectionsPath}`, {
+    headers: { Authorization: "Bearer assistente-token" },
+  });
+  assert.equal(sections.status, 200);
+  assert.deepEqual(await sections.json(), [
+    {
+      nome: "socializacao",
+      conteudo: { nota: 4, comentario: "Texto de avaliação." },
+      atualizado_em: "2026-11-23T12:15:00.000Z",
+    },
+  ]);
+  assert.equal(formularioSectionsCalls, 1);
+  assert.equal(formularioSectionsRequestedId, formularioId);
+  assert.equal(formularioSectionsActorId, assistenteId);
+});
+
+test("assinatura e aprovação derivam identidade da sessão e protegem os perfis", async () => {
+  const signaturePath = `/api/v1/formularios/${formularioId}/assinaturas`;
+  const forbiddenSignature = await fetch(`${baseUrl}${signaturePath}`, {
+    method: "POST",
+    headers: { Authorization: "Bearer aluno-token" },
+  });
+  assert.equal(forbiddenSignature.status, 403);
+
+  const forgedSignature = await fetch(`${baseUrl}${signaturePath}`, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer assistente-token",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ usuario_id: alunoId, papel: "COORDENADOR" }),
+  });
+  assert.equal(forgedSignature.status, 400);
+
+  const signature = await fetch(`${baseUrl}${signaturePath}`, {
+    method: "POST",
+    headers: { Authorization: "Bearer coordenador-token" },
+  });
+  assert.equal(signature.status, 201);
+  assert.deepEqual(await signature.json(), {
+    id: "asi_11111111-1111-4111-8111-111111111111",
+    papel: "COORDENADOR",
+    assinado_em: "2026-11-23T12:40:00.000Z",
+  });
+
+  const approvalPath = `/api/v1/formularios/${formularioId}/aprovacao`;
+  const forbiddenApproval = await fetch(`${baseUrl}${approvalPath}`, {
+    method: "POST",
+    headers: { Authorization: "Bearer assistente-token" },
+  });
+  assert.equal(forbiddenApproval.status, 403);
+
+  const approval = await fetch(`${baseUrl}${approvalPath}`, {
+    method: "POST",
+    headers: { Authorization: "Bearer coordenador-token" },
+  });
+  assert.equal(approval.status, 200);
+  const body = await approval.json();
+  assert.equal(body.id, formularioId);
+  assert.equal(body.status, "APROVADO");
+});
+
+test("upload e download de anexo impõem perfil, limite e cabeçalhos privados", async () => {
+  const uploadPath = `/api/v1/formularios/${formularioId}/anexos`;
+  const deniedUpload = await fetch(`${baseUrl}${uploadPath}`, {
+    method: "POST",
+    headers: { Authorization: "Bearer aluno-token" },
+  });
+  assert.equal(deniedUpload.status, 403);
+  assert.equal(anexoUploadCalls, 0);
+
+  const missingFile = await fetch(`${baseUrl}${uploadPath}`, {
+    method: "POST",
+    headers: { Authorization: "Bearer assistente-token" },
+    body: new FormData(),
+  });
+  assert.equal(missingFile.status, 400);
+
+  const invalidMultipart = new FormData();
+  invalidMultipart.append("nome", "arquivo");
+  const invalid = await fetch(`${baseUrl}${uploadPath}`, {
+    method: "POST",
+    headers: { Authorization: "Bearer assistente-token" },
+    body: invalidMultipart,
+  });
+  assert.equal(invalid.status, 400);
+
+  const oversized = new FormData();
+  oversized.append(
+    "arquivo",
+    new Blob([new Uint8Array(10 * 1024 * 1024 + 1)], {
+      type: "application/pdf",
+    }),
+    "grande.pdf",
+  );
+  const tooLarge = await fetch(`${baseUrl}${uploadPath}`, {
+    method: "POST",
+    headers: { Authorization: "Bearer assistente-token" },
+    body: oversized,
+  });
+  assert.equal(tooLarge.status, 413);
+  assert.equal(anexoUploadCalls, 0);
+
+  const uploadForm = new FormData();
+  uploadForm.append(
+    "arquivo",
+    new Blob([Buffer.from("%PDF-1.7\nsynthetic")], {
+      type: "application/pdf",
+    }),
+    "laudo.pdf",
+  );
+  const uploaded = await fetch(`${baseUrl}${uploadPath}`, {
+    method: "POST",
+    headers: { Authorization: "Bearer assistente-token" },
+    body: uploadForm,
+  });
+  assert.equal(uploaded.status, 201);
+  assert.deepEqual(await uploaded.json(), {
+    id: anexoId,
+    nome: "laudo.pdf",
+    content_type: "application/pdf",
+    tamanho_bytes: 18,
+    enviado_em: "2026-11-23T12:50:00.000Z",
+  });
+  assert.equal(anexoUploadCalls, 1);
+  assert.equal(anexoUploadActorId, assistenteId);
+
+  const downloadPath = `${uploadPath}/${anexoId}`;
+  const deniedDownload = await fetch(`${baseUrl}${downloadPath}`, {
+    headers: { Authorization: "Bearer aluno-token" },
+  });
+  assert.equal(deniedDownload.status, 403);
+  assert.equal(anexoDownloadCalls, 0);
+
+  const downloaded = await fetch(`${baseUrl}${downloadPath}`, {
+    headers: { Authorization: "Bearer assistente-token" },
+  });
+  assert.equal(downloaded.status, 200);
+  assert.equal(downloaded.headers.get("content-type"), "application/pdf");
+  assert.equal(downloaded.headers.get("cache-control"), "private, no-store");
+  assert.equal(downloaded.headers.get("x-content-type-options"), "nosniff");
+  assert.match(downloaded.headers.get("content-disposition") ?? "", /laudo\.pdf/);
+  assert.deepEqual(
+    Buffer.from(await downloaded.arrayBuffer()),
+    Buffer.from("%PDF-1.7\nsynthetic"),
+  );
+  assert.equal(anexoDownloadCalls, 1);
+  assert.equal(anexoDownloadActorId, assistenteId);
+});
+
+test("PUT /formularios/:id/secoes/:secao valida o corpo e usa o ator autenticado", async () => {
+  const path = `/api/v1/formularios/${formularioId}/secoes/socializacao`;
+  const forbidden = await fetch(`${baseUrl}${path}`, {
+    method: "PUT",
+    headers: {
+      Authorization: "Bearer coordenador-token",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ conteudo: { nota: 3, comentario: "" } }),
+  });
+  assert.equal(forbidden.status, 403);
+  assert.equal(formularioSaveCalls, 0);
+
+  const invalid = await fetch(`${baseUrl}${path}`, {
+    method: "PUT",
+    headers: {
+      Authorization: "Bearer assistente-token",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      conteudo: { nota: 3, comentario: "" },
+      atualizado_por: alunoId,
+    }),
+  });
+  assert.equal(invalid.status, 400);
+  assert.equal(formularioSaveCalls, 0);
+
+  const response = await fetch(`${baseUrl}${path}`, {
+    method: "PUT",
+    headers: {
+      Authorization: "Bearer assistente-token",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ conteudo: { nota: 3, comentario: "" } }),
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.nome, "socializacao");
+  assert.deepEqual(body.conteudo, { nota: 3, comentario: "" });
+  assert.equal(formularioSaveActorId, assistenteId);
+  assert.equal(formularioSaveSection, "socializacao");
+  assert.equal(formularioSaveCalls, 1);
 });
 
 test("senha inicial restringe a sessão até a troca ser concluída", async () => {
