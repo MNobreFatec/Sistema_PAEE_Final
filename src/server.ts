@@ -2,10 +2,12 @@ import { createApp } from "./app.js";
 import { loadEnv } from "./config/env.js";
 import { createDatabasePool } from "./database/pool.js";
 import { DesignacaoRepository } from "./repositories/designacao.repository.js";
+import { AssinaturaRepository } from "./repositories/assinatura.repository.js";
 import { FormularioRepository } from "./repositories/formulario.repository.js";
 import { SolicitacaoRepository } from "./repositories/solicitacao.repository.js";
 import { UsuarioRepository } from "./repositories/usuario.repository.js";
 import { AuthService } from "./services/auth.service.js";
+import { AssinaturaService } from "./services/assinatura.service.js";
 import { DesignacaoService } from "./services/designacao.service.js";
 import { FormularioService } from "./services/formulario.service.js";
 import { SolicitacaoService } from "./services/solicitacao.service.js";
@@ -18,11 +20,13 @@ const database = createDatabasePool({
 const designacoesRepository = new DesignacaoRepository(database);
 const solicitacoesRepository = new SolicitacaoRepository(database);
 const formulariosRepository = new FormularioRepository(database);
+const assinaturasRepository = new AssinaturaRepository(database);
 const users = new UsuarioRepository(database);
 const auth = new AuthService(users, env);
 const designacoes = new DesignacaoService(designacoesRepository);
 const solicitacoes = new SolicitacaoService(solicitacoesRepository);
-const formularios = new FormularioService(formulariosRepository);
+const assinaturas = new AssinaturaService(assinaturasRepository);
+const formularios = new FormularioService(formulariosRepository, assinaturas);
 const userService = new UsuarioService(users);
 const app = createApp({
   database,

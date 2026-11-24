@@ -8,6 +8,7 @@ import type {
   AnexoFormulario,
 } from "../models/Anexo.js";
 import type { FormularioDetalhe, SecaoFormulario } from "../models/Formulario.js";
+import { assinarFormularioSchema } from "../schemas/assinatura.schema.js";
 import { conteudoSecaoFormularioSchema } from "../schemas/formulario.schema.js";
 import type { FormularioServicePort } from "../services/formulario.service.js";
 
@@ -133,6 +134,44 @@ export function createFormularioController(
     }
   };
 
+  const assinar: FormularioHandler = async (request, response, next) => {
+    try {
+      const input = assinarFormularioSchema.safeParse(request.body ?? {});
+      if (!input.success) {
+        throw validationError(input.error);
+      }
+
+      const assinatura = await service.assinar(
+        getParam(request, "id"),
+        response.locals.authenticatedUser,
+      );
+      response.status(201).json({
+        id: assinatura.id,
+        papel: assinatura.papel,
+        assinado_em: assinatura.assinadoEm,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  const aprovar: FormularioHandler = async (request, response, next) => {
+    try {
+      const input = assinarFormularioSchema.safeParse(request.body ?? {});
+      if (!input.success) {
+        throw validationError(input.error);
+      }
+
+      const formulario = await service.aprovar(
+        getParam(request, "id"),
+        response.locals.authenticatedUser,
+      );
+      response.status(200).json(toFormularioDto(formulario));
+    } catch (error) {
+      next(error);
+    }
+  };
+
   const salvarSecao: FormularioHandler = async (request, response, next) => {
     try {
       const input = conteudoSecaoFormularioSchema.safeParse(request.body);
@@ -152,5 +191,5 @@ export function createFormularioController(
     }
   };
 
-  return { listar, obter, listarSecoes, salvarSecao };
+  return { listar, obter, listarSecoes, assinar, aprovar, salvarSecao };
 }

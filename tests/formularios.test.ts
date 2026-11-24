@@ -487,7 +487,14 @@ test("consulta de formulário exige coordenação ou assistente", async () => {
       throw new Error("Gravação não esperada neste teste.");
     },
   };
-  const service = new FormularioService(store);
+  const service = new FormularioService(store, {
+    async assinar() {
+      throw new Error("Assinatura não esperada neste teste.");
+    },
+    async aprovar() {
+      throw new Error("Aprovação não esperada neste teste.");
+    },
+  });
 
   await assert.rejects(
     service.obter("frm_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", {
@@ -534,7 +541,14 @@ test("edição valida o aspecto pela categoria e só persiste conteúdo autoriza
       };
     },
   };
-  const service = new FormularioService(store);
+  const service = new FormularioService(store, {
+    async assinar() {
+      throw new Error("Assinatura não esperada neste teste.");
+    },
+    async aprovar() {
+      throw new Error("Aprovação não esperada neste teste.");
+    },
+  });
   const actor = {
     id: "usr_eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
     perfil: "ASSISTENTE" as const,

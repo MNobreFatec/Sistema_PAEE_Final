@@ -6,9 +6,11 @@ import type {
   FormularioListaItem,
   SecaoFormulario,
 } from "../models/Formulario.js";
+import type { AssinaturaFormulario } from "../models/Assinatura.js";
 import type { PerfilPaee } from "../models/Usuario.js";
 import type { FormularioStore } from "../repositories/formulario.repository.js";
 import { secaoFormularioSchemaPorCategoria } from "../schemas/formulario.schema.js";
+import type { AssinaturaServicePort } from "./assinatura.service.js";
 
 export interface FormularioAtor {
   id: string;
@@ -28,6 +30,14 @@ export interface FormularioServicePort {
     conteudo: unknown,
     ator: FormularioAtor,
   ): Promise<SecaoFormulario>;
+  assinar(
+    formularioId: string,
+    ator: FormularioAtor,
+  ): Promise<AssinaturaFormulario>;
+  aprovar(
+    formularioId: string,
+    ator: FormularioAtor,
+  ): Promise<FormularioDetalhe>;
 }
 
 function validationError(error: ZodError): ApiError {
@@ -63,7 +73,10 @@ function formularioNaoEncontrado(): ApiError {
 }
 
 export class FormularioService implements FormularioServicePort {
-  constructor(private readonly formularios: FormularioStore) {}
+  constructor(
+    private readonly formularios: FormularioStore,
+    private readonly assinaturas: AssinaturaServicePort,
+  ) {}
 
   listar(ator: FormularioAtor): Promise<FormularioListaItem[]> {
     exigirConsulta(ator);
@@ -137,5 +150,31 @@ export class FormularioService implements FormularioServicePort {
       category,
       section.data,
     );
+  }
+
+  assinar(
+    formularioId: string,
+    ator: FormularioAtor,
+  ): Promise<AssinaturaFormulario> {
+    if (ator.perfil !== "COORDENADOR" && ator.perfil !== "ASSISTENTE") {
+      throw new ApiError(403, "PERMISSAO_NEGADA", "Acesso não permitido.");
+    }
+
+    return this.assinaturas.assinar(formularioId, {
+      id: ator.id,
+      perfil: ator.perfil,
+    });
+  }
+
+  async aprovar(
+    formularioId: string,
+    ator: FormularioAtor,
+  ): Promise<FormularioDetalhe> {
+    if (ator.perfil !== "COORDENADOR") {
+      throw new ApiError(403, "PERMISSAO_NEGADA", "Acesso não permitido.");
+    }
+
+    await this.assinaturas.aprovar(formularioId, ator.id);
+    return this.obter(formularioId, ator);
   }
 }

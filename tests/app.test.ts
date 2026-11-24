@@ -182,6 +182,32 @@ const formularios: FormularioServicePort = {
       atualizadoEm: "2026-11-23T12:30:00.000Z",
     };
   },
+  async assinar(id, ator) {
+    if (ator.perfil !== "COORDENADOR" && ator.perfil !== "ASSISTENTE") {
+      throw new Error("Perfil não assinante não deveria chegar ao serviço.");
+    }
+
+    return {
+      id: "asi_11111111-1111-4111-8111-111111111111",
+      formularioId: id,
+      usuarioId: ator.id,
+      papel: ator.perfil,
+      assinadoEm: "2026-11-23T12:40:00.000Z",
+    };
+  },
+  async aprovar(id) {
+    return {
+      id,
+      solicitacaoId: "sol_22222222-2222-4222-8222-222222222222",
+      assistenteAutorId: assistenteId,
+      status: "APROVADO",
+      criadoEm: "2026-11-23T12:00:00.000Z",
+      atualizadoEm: "2026-11-23T12:45:00.000Z",
+      secoes: [],
+      assinaturas: [],
+      anexo: null,
+    };
+  },
 };
 
 before(async () => {
@@ -657,6 +683,52 @@ test("GET /formularios/:id protege o acesso e não expõe metadados internos", a
   assert.equal(formularioSectionsCalls, 1);
   assert.equal(formularioSectionsRequestedId, formularioId);
   assert.equal(formularioSectionsActorId, assistenteId);
+});
+
+test("assinatura e aprovação derivam identidade da sessão e protegem os perfis", async () => {
+  const signaturePath = `/api/v1/formularios/${formularioId}/assinaturas`;
+  const forbiddenSignature = await fetch(`${baseUrl}${signaturePath}`, {
+    method: "POST",
+    headers: { Authorization: "Bearer aluno-token" },
+  });
+  assert.equal(forbiddenSignature.status, 403);
+
+  const forgedSignature = await fetch(`${baseUrl}${signaturePath}`, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer assistente-token",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ usuario_id: alunoId, papel: "COORDENADOR" }),
+  });
+  assert.equal(forgedSignature.status, 400);
+
+  const signature = await fetch(`${baseUrl}${signaturePath}`, {
+    method: "POST",
+    headers: { Authorization: "Bearer coordenador-token" },
+  });
+  assert.equal(signature.status, 201);
+  assert.deepEqual(await signature.json(), {
+    id: "asi_11111111-1111-4111-8111-111111111111",
+    papel: "COORDENADOR",
+    assinado_em: "2026-11-23T12:40:00.000Z",
+  });
+
+  const approvalPath = `/api/v1/formularios/${formularioId}/aprovacao`;
+  const forbiddenApproval = await fetch(`${baseUrl}${approvalPath}`, {
+    method: "POST",
+    headers: { Authorization: "Bearer assistente-token" },
+  });
+  assert.equal(forbiddenApproval.status, 403);
+
+  const approval = await fetch(`${baseUrl}${approvalPath}`, {
+    method: "POST",
+    headers: { Authorization: "Bearer coordenador-token" },
+  });
+  assert.equal(approval.status, 200);
+  const body = await approval.json();
+  assert.equal(body.id, formularioId);
+  assert.equal(body.status, "APROVADO");
 });
 
 test("PUT /formularios/:id/secoes/:secao valida o corpo e usa o ator autenticado", async () => {

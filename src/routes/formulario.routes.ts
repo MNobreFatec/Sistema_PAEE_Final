@@ -34,6 +34,20 @@ export function createFormularioRouter(
     authorize("COORDENADOR", "ASSISTENTE"),
     controller.listarSecoes,
   );
+  router.post(
+    "/formularios/:id/assinaturas",
+    authenticate(auth),
+    requirePasswordChangeComplete(),
+    authorize("COORDENADOR", "ASSISTENTE"),
+    controller.assinar,
+  );
+  router.post(
+    "/formularios/:id/aprovacao",
+    authenticate(auth),
+    requirePasswordChangeComplete(),
+    authorize("COORDENADOR"),
+    controller.aprovar,
+  );
   router.put(
     "/formularios/:id/secoes/:secao",
     authenticate(auth),

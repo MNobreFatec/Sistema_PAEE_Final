@@ -162,6 +162,12 @@ async function startApp(auth: AuthService): Promise<{
       async salvarSecao() {
         throw new Error("Gravação de seção não esperada neste teste.");
       },
+      async assinar() {
+        throw new Error("Assinatura não esperada neste teste.");
+      },
+      async aprovar() {
+        throw new Error("Aprovação não esperada neste teste.");
+      },
     },
   }).listen(0);
   await once(server, "listening");

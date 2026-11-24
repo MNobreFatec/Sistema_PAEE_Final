@@ -95,7 +95,7 @@ Cada seção exige exatamente `nota` (inteiro de 1 a 5) e `comentario` (texto li
 }
 ```
 
-A coordenação só assina após o assistente designado ter salvo pelo menos uma seção. Na primeira assinatura, a API registra a assinatura e move formulário e solicitação para `AGUARDANDO_ASSINATURAS` na mesma transação. O assistente autor assina depois; o estado permanece aguardando aprovação. Cada usuário pode assinar uma vez por formulário. Essas assinaturas comprovam ação de uma sessão autenticada; não são assinatura digital criptográfica nem atestado de validade jurídica.
+A coordenação só assina após o assistente designado ter salvo pelo menos uma seção. Na primeira assinatura, a API registra a assinatura e move formulário e solicitação para `AGUARDANDO_ASSINATURAS` na mesma transação. O assistente autor assina depois, com designação ativa revalidada na transação; o estado permanece `AGUARDANDO_ASSINATURAS` até a aprovação. Cada usuário pode assinar uma vez por formulário. Essas assinaturas comprovam ação de uma sessão autenticada; não são assinatura digital criptográfica nem atestado de validade jurídica.
 
 **Erros:** `401`; `403` ator/perfil/designação inválidos; `404`; `409` ordem incorreta, duplicidade, estado incompatível ou pré-condições incompletas.
 
@@ -106,7 +106,7 @@ A coordenação só assina após o assistente designado ter salvo pelo menos uma
 
 **Payload:** vazio.
 
-**Resposta `200`:** DTO do formulário com status `APROVADO`; formulário e solicitação são atualizados na mesma transação. Repetir a aprovação de formulário já aprovado retorna o mesmo recurso, sem criar nova assinatura nem novos efeitos.
+**Resposta `200`:** DTO do formulário com status `APROVADO`; formulário e solicitação são atualizados atomicamente para `APROVADO` e `APROVADA`, respectivamente, somente depois de confirmar as duas assinaturas e a autoria do assistente. Repetir a aprovação de formulário já aprovado retorna o mesmo recurso, sem criar nova assinatura nem novos efeitos.
 
 **Erros:** `401`; `403`; `404`; `409` assinatura ausente, assinante incorreto ou transição inválida.
 
