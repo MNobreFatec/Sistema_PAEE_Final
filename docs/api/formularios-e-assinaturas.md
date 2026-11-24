@@ -14,6 +14,8 @@ Não há edição nem substituição de anexo depois da primeira assinatura. A c
 
 **Resposta `200`:** lista de formulários autorizados, ordenada do mais recente para o mais antigo. Sem paginação nesta versão; sem registros retorna lista vazia.
 
+Cada item contém `id`, `solicitacao_id`, `status`, `criado_em` e `atualizado_em`. A resposta não inclui dados pessoais do aluno nem informações internas do banco.
+
 **Erros:** `401`; `403`.
 
 ## `GET /api/v1/formularios/:id`

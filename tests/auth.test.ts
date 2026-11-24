@@ -149,6 +149,20 @@ async function startApp(auth: AuthService): Promise<{
       },
     },
     designacoes,
+    formularios: {
+      async listar() {
+        return [];
+      },
+      async obter() {
+        throw new Error("Consulta de formulário não esperada neste teste.");
+      },
+      async listarSecoes() {
+        throw new Error("Consulta de seções não esperada neste teste.");
+      },
+      async salvarSecao() {
+        throw new Error("Gravação de seção não esperada neste teste.");
+      },
+    },
   }).listen(0);
   await once(server, "listening");
 

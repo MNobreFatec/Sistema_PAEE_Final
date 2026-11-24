@@ -4,11 +4,13 @@ import { authenticate } from "../../middlewares/authenticate.js";
 import { requirePasswordChangeComplete } from "../../middlewares/passwordChange.js";
 import type { AuthService } from "../../services/auth.service.js";
 import type { SolicitacaoService } from "../../services/solicitacao.service.js";
+import type { FormularioServicePort } from "../../services/formulario.service.js";
 import type { UsuarioService } from "../../services/usuario.service.js";
 import { createUsuarioController } from "../../controllers/usuario.controller.js";
 import { createAuthRouter } from "../auth.routes.js";
 import { createDesignacaoRouter } from "../designacao.routes.js";
 import { createSolicitacaoRouter } from "../solicitacao.routes.js";
+import { createFormularioRouter } from "../formulario.routes.js";
 import { createUsuarioRouter } from "../usuario.routes.js";
 
 export function createApiV1Router(
@@ -28,6 +30,7 @@ export function createApiV1Router(
     "criar" | "listar" | "obter" | "listarHistorico" | "alterarStatus"
   >,
   designacoes: DesignacaoServicePort,
+  formularios: FormularioServicePort,
 ) {
   const router = Router();
   const userController = createUsuarioController(users);
@@ -36,6 +39,7 @@ export function createApiV1Router(
   router.use("/usuarios", createUsuarioRouter(users, auth));
   router.use(createSolicitacaoRouter(solicitacoes, auth));
   router.use(createDesignacaoRouter(designacoes, auth));
+  router.use(createFormularioRouter(formularios, auth));
   router.get(
     "/perfil/me",
     authenticate(auth),

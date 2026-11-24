@@ -3,6 +3,8 @@ import { once } from "node:events";
 import type { Server } from "node:http";
 import { after, before, test } from "node:test";
 import { createApp } from "../src/app.js";
+import type { FormularioServicePort } from "../src/services/formulario.service.js";
+import { secaoFormularioSchema } from "../src/schemas/formulario.schema.js";
 import type { DesignacaoServicePort } from "../src/services/designacao.service.js";
 import type { SolicitacaoService } from "../src/services/solicitacao.service.js";
 
@@ -28,11 +30,21 @@ let designacaoCreateAssistenteId: string | undefined;
 let designacaoListCalls = 0;
 let assignedStudentsCalls = 0;
 let assignedStudentsActorId: string | undefined;
+let formularioReadCalls = 0;
+let formularioReadActorId: string | undefined;
+let formularioListCalls = 0;
+let formularioSectionsCalls = 0;
+let formularioSectionsRequestedId: string | undefined;
+let formularioSectionsActorId: string | undefined;
+let formularioSaveCalls = 0;
+let formularioSaveActorId: string | undefined;
+let formularioSaveSection: string | undefined;
 
 const alunoId = "usr_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const coordenadorId = "usr_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const assistenteId = "usr_cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const designacaoAlunoId = "alu_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const formularioId = "frm_11111111-1111-4111-8111-111111111111";
 
 const solicitacoes: Pick<
   SolicitacaoService,
@@ -111,6 +123,67 @@ const designacoes: DesignacaoServicePort = {
   },
 };
 
+const formularios: FormularioServicePort = {
+  async listar() {
+    formularioListCalls += 1;
+    return [
+      {
+        id: formularioId,
+        solicitacaoId: "sol_22222222-2222-4222-8222-222222222222",
+        status: "EM_PREENCHIMENTO",
+        criadoEm: "2026-11-23T12:00:00.000Z",
+        atualizadoEm: "2026-11-23T12:00:00.000Z",
+      },
+    ];
+  },
+  async obter(id, ator) {
+    formularioReadCalls += 1;
+    formularioReadActorId = ator.id;
+    return {
+      id,
+      solicitacaoId: "sol_22222222-2222-4222-8222-222222222222",
+      assistenteAutorId: assistenteId,
+      status: "EM_PREENCHIMENTO",
+      criadoEm: "2026-11-23T12:00:00.000Z",
+      atualizadoEm: "2026-11-23T12:00:00.000Z",
+      secoes: [
+        {
+          nome: "socializacao",
+          conteudo: { nota: 4, comentario: "Texto de avaliação." },
+          atualizadoPor: assistenteId,
+          atualizadoEm: "2026-11-23T12:00:00.000Z",
+        },
+      ],
+      assinaturas: [],
+      anexo: null,
+    };
+  },
+  async listarSecoes(id, ator) {
+    formularioSectionsCalls += 1;
+    formularioSectionsRequestedId = id;
+    formularioSectionsActorId = ator.id;
+    return [
+      {
+        nome: "socializacao",
+        conteudo: { nota: 4, comentario: "Texto de avaliação." },
+        atualizadoPor: ator.id,
+        atualizadoEm: "2026-11-23T12:15:00.000Z",
+      },
+    ];
+  },
+  async salvarSecao(id, nome, conteudo, ator) {
+    formularioSaveCalls += 1;
+    formularioSaveActorId = ator.id;
+    formularioSaveSection = nome;
+    const section = secaoFormularioSchema.parse({ nome, conteudo });
+    return {
+      ...section,
+      atualizadoPor: ator.id,
+      atualizadoEm: "2026-11-23T12:30:00.000Z",
+    };
+  },
+};
+
 before(async () => {
   const database = {
     async query() {
@@ -185,6 +258,7 @@ before(async () => {
     users,
     solicitacoes,
     designacoes,
+    formularios,
   }).listen(0);
   await once(server, "listening");
 
@@ -512,6 +586,122 @@ test("GET /designacoes é administrativo e alunos-designados usa o assistente au
   assert.deepEqual(await assignedStudents.json(), []);
   assert.equal(assignedStudentsCalls, 1);
   assert.equal(assignedStudentsActorId, assistenteId);
+});
+
+test("GET /formularios/:id protege o acesso e não expõe metadados internos", async () => {
+  const deniedList = await fetch(`${baseUrl}/api/v1/formularios`, {
+    headers: { Authorization: "Bearer aluno-token" },
+  });
+  assert.equal(deniedList.status, 403);
+  assert.equal(formularioListCalls, 0);
+
+  const list = await fetch(`${baseUrl}/api/v1/formularios`, {
+    headers: { Authorization: "Bearer assistente-token" },
+  });
+  assert.equal(list.status, 200);
+  assert.deepEqual(await list.json(), [
+    {
+      id: formularioId,
+      solicitacao_id: "sol_22222222-2222-4222-8222-222222222222",
+      status: "EM_PREENCHIMENTO",
+      criado_em: "2026-11-23T12:00:00.000Z",
+      atualizado_em: "2026-11-23T12:00:00.000Z",
+    },
+  ]);
+  assert.equal(formularioListCalls, 1);
+
+  const path = `/api/v1/formularios/${formularioId}`;
+  const anonymous = await fetch(`${baseUrl}${path}`);
+  assert.equal(anonymous.status, 401);
+
+  const forbidden = await fetch(`${baseUrl}${path}`, {
+    headers: { Authorization: "Bearer aluno-token" },
+  });
+  assert.equal(forbidden.status, 403);
+  assert.equal(formularioReadCalls, 0);
+
+  const response = await fetch(`${baseUrl}${path}`, {
+    headers: { Authorization: "Bearer assistente-token" },
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.id, formularioId);
+  assert.equal(body.secoes[0].nome, "socializacao");
+  assert.deepEqual(body.secoes[0].conteudo, {
+    nota: 4,
+    comentario: "Texto de avaliação.",
+  });
+  assert.equal("assistente_autor_id" in body, false);
+  assert.equal("storage_path" in body, false);
+  assert.equal(formularioReadActorId, assistenteId);
+
+  const sectionsPath = `${path}/secoes`;
+  const sectionsDenied = await fetch(`${baseUrl}${sectionsPath}`, {
+    headers: { Authorization: "Bearer aluno-token" },
+  });
+  assert.equal(sectionsDenied.status, 403);
+  assert.equal(formularioSectionsCalls, 0);
+
+  const sections = await fetch(`${baseUrl}${sectionsPath}`, {
+    headers: { Authorization: "Bearer assistente-token" },
+  });
+  assert.equal(sections.status, 200);
+  assert.deepEqual(await sections.json(), [
+    {
+      nome: "socializacao",
+      conteudo: { nota: 4, comentario: "Texto de avaliação." },
+      atualizado_em: "2026-11-23T12:15:00.000Z",
+    },
+  ]);
+  assert.equal(formularioSectionsCalls, 1);
+  assert.equal(formularioSectionsRequestedId, formularioId);
+  assert.equal(formularioSectionsActorId, assistenteId);
+});
+
+test("PUT /formularios/:id/secoes/:secao valida o corpo e usa o ator autenticado", async () => {
+  const path = `/api/v1/formularios/${formularioId}/secoes/socializacao`;
+  const forbidden = await fetch(`${baseUrl}${path}`, {
+    method: "PUT",
+    headers: {
+      Authorization: "Bearer coordenador-token",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ conteudo: { nota: 3, comentario: "" } }),
+  });
+  assert.equal(forbidden.status, 403);
+  assert.equal(formularioSaveCalls, 0);
+
+  const invalid = await fetch(`${baseUrl}${path}`, {
+    method: "PUT",
+    headers: {
+      Authorization: "Bearer assistente-token",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      conteudo: { nota: 3, comentario: "" },
+      atualizado_por: alunoId,
+    }),
+  });
+  assert.equal(invalid.status, 400);
+  assert.equal(formularioSaveCalls, 0);
+
+  const response = await fetch(`${baseUrl}${path}`, {
+    method: "PUT",
+    headers: {
+      Authorization: "Bearer assistente-token",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ conteudo: { nota: 3, comentario: "" } }),
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.nome, "socializacao");
+  assert.deepEqual(body.conteudo, { nota: 3, comentario: "" });
+  assert.equal(formularioSaveActorId, assistenteId);
+  assert.equal(formularioSaveSection, "socializacao");
+  assert.equal(formularioSaveCalls, 1);
 });
 
 test("senha inicial restringe a sessão até a troca ser concluída", async () => {

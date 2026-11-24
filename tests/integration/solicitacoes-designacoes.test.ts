@@ -8,10 +8,12 @@ import { createApp } from "../../src/app.js";
 import { loadEnv } from "../../src/config/env.js";
 import { createDatabasePool } from "../../src/database/pool.js";
 import { DesignacaoRepository } from "../../src/repositories/designacao.repository.js";
+import { FormularioRepository } from "../../src/repositories/formulario.repository.js";
 import { SolicitacaoRepository } from "../../src/repositories/solicitacao.repository.js";
 import { UsuarioRepository } from "../../src/repositories/usuario.repository.js";
 import { AuthService } from "../../src/services/auth.service.js";
 import { DesignacaoService } from "../../src/services/designacao.service.js";
+import { FormularioService } from "../../src/services/formulario.service.js";
 import { SolicitacaoService } from "../../src/services/solicitacao.service.js";
 import { UsuarioService } from "../../src/services/usuario.service.js";
 
@@ -179,6 +181,9 @@ test(
         ),
         designacoes: new DesignacaoService(
           new DesignacaoRepository(pool),
+        ),
+        formularios: new FormularioService(
+          new FormularioRepository(pool),
         ),
       });
       server = app.listen(0, "127.0.0.1");

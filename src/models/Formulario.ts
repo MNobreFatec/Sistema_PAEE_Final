@@ -1,3 +1,6 @@
+import type { AnexoFormulario } from "./Anexo.js";
+import type { AssinaturaFormulario } from "./Assinatura.js";
+
 export const STATUS_FORMULARIO = [
   "RASCUNHO",
   "EM_PREENCHIMENTO",
@@ -37,6 +40,12 @@ export const CATEGORIAS_DEFICIENCIA = [
 
 export type CategoriaDeficiencia = (typeof CATEGORIAS_DEFICIENCIA)[number];
 
+export function isCategoriaDeficiencia(
+  value: string,
+): value is CategoriaDeficiencia {
+  return CATEGORIAS_DEFICIENCIA.some((category) => category === value);
+}
+
 export const ASPECTOS_AVALIACAO = [
   "adaptacao_ambiente",
   "ferramentas_auxilio",
@@ -71,9 +80,23 @@ export interface Formulario {
   atualizadoEm: string;
 }
 
+export interface FormularioListaItem {
+  id: string;
+  solicitacaoId: string;
+  status: StatusFormulario;
+  criadoEm: string;
+  atualizadoEm: string;
+}
+
 export interface SecaoFormulario {
   nome: AspectoAvaliacao;
   conteudo: ConteudoAvaliacaoAspecto;
   atualizadoPor: string | null;
   atualizadoEm: string;
+}
+
+export interface FormularioDetalhe extends Formulario {
+  secoes: SecaoFormulario[];
+  assinaturas: AssinaturaFormulario[];
+  anexo: AnexoFormulario | null;
 }
