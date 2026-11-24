@@ -8,16 +8,19 @@ import { createApp } from "../../src/app.js";
 import { loadEnv } from "../../src/config/env.js";
 import { createDatabasePool } from "../../src/database/pool.js";
 import { DesignacaoRepository } from "../../src/repositories/designacao.repository.js";
+import { AnexoRepository } from "../../src/repositories/anexo.repository.js";
 import { AssinaturaRepository } from "../../src/repositories/assinatura.repository.js";
 import { FormularioRepository } from "../../src/repositories/formulario.repository.js";
 import { SolicitacaoRepository } from "../../src/repositories/solicitacao.repository.js";
 import { UsuarioRepository } from "../../src/repositories/usuario.repository.js";
 import { AuthService } from "../../src/services/auth.service.js";
+import { AnexoService } from "../../src/services/anexo.service.js";
 import { DesignacaoService } from "../../src/services/designacao.service.js";
 import { AssinaturaService } from "../../src/services/assinatura.service.js";
 import { FormularioService } from "../../src/services/formulario.service.js";
 import { SolicitacaoService } from "../../src/services/solicitacao.service.js";
 import { UsuarioService } from "../../src/services/usuario.service.js";
+import { SupabasePrivateObjectStorage } from "../../src/storage/supabasePrivateObjectStorage.js";
 
 interface FixtureUser {
   id: string;
@@ -174,6 +177,10 @@ test(
       }
 
       const userRepository = new UsuarioRepository(pool);
+      const formularios = new FormularioService(
+        new FormularioRepository(pool),
+        new AssinaturaService(new AssinaturaRepository(pool)),
+      );
       const app = createApp({
         database: pool,
         auth: new AuthService(userRepository, env),
@@ -184,9 +191,16 @@ test(
         designacoes: new DesignacaoService(
           new DesignacaoRepository(pool),
         ),
-        formularios: new FormularioService(
-          new FormularioRepository(pool),
-          new AssinaturaService(new AssinaturaRepository(pool)),
+        formularios,
+        anexos: new AnexoService(
+          new SupabasePrivateObjectStorage({
+            url: env.SUPABASE_URL,
+            serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
+            bucket: env.SUPABASE_STORAGE_BUCKET,
+          }),
+          new AnexoRepository(pool),
+          formularios,
+          env.SUPABASE_STORAGE_BUCKET,
         ),
       });
       server = app.listen(0, "127.0.0.1");

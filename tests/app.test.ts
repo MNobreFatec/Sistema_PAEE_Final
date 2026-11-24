@@ -3,6 +3,7 @@ import { once } from "node:events";
 import type { Server } from "node:http";
 import { after, before, test } from "node:test";
 import { createApp } from "../src/app.js";
+import type { AnexoServicePort } from "../src/services/anexo.service.js";
 import type { FormularioServicePort } from "../src/services/formulario.service.js";
 import { secaoFormularioSchema } from "../src/schemas/formulario.schema.js";
 import type { DesignacaoServicePort } from "../src/services/designacao.service.js";
@@ -39,12 +40,17 @@ let formularioSectionsActorId: string | undefined;
 let formularioSaveCalls = 0;
 let formularioSaveActorId: string | undefined;
 let formularioSaveSection: string | undefined;
+let anexoUploadCalls = 0;
+let anexoUploadActorId: string | undefined;
+let anexoDownloadCalls = 0;
+let anexoDownloadActorId: string | undefined;
 
 const alunoId = "usr_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const coordenadorId = "usr_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const assistenteId = "usr_cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const designacaoAlunoId = "alu_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const formularioId = "frm_11111111-1111-4111-8111-111111111111";
+const anexoId = "ane_22222222-2222-4222-8222-222222222222";
 
 const solicitacoes: Pick<
   SolicitacaoService,
@@ -210,6 +216,30 @@ const formularios: FormularioServicePort = {
   },
 };
 
+const anexos: AnexoServicePort = {
+  async upload(_formularioId, actor, file) {
+    anexoUploadCalls += 1;
+    anexoUploadActorId = actor.id;
+    assert.equal(file.mimetype, "application/pdf");
+    return {
+      id: anexoId,
+      nomeOriginal: file.originalname,
+      contentType: "application/pdf",
+      tamanhoBytes: String(file.buffer.length),
+      enviadoEm: "2026-11-23T12:50:00.000Z",
+    };
+  },
+  async download(_formularioId, _attachmentId, actor) {
+    anexoDownloadCalls += 1;
+    anexoDownloadActorId = actor.id;
+    return {
+      file: Buffer.from("%PDF-1.7\nsynthetic"),
+      filename: "laudo.pdf",
+      contentType: "application/pdf",
+    };
+  },
+};
+
 before(async () => {
   const database = {
     async query() {
@@ -285,6 +315,7 @@ before(async () => {
     solicitacoes,
     designacoes,
     formularios,
+    anexos,
   }).listen(0);
   await once(server, "listening");
 
@@ -729,6 +760,94 @@ test("assinatura e aprovação derivam identidade da sessão e protegem os perfi
   const body = await approval.json();
   assert.equal(body.id, formularioId);
   assert.equal(body.status, "APROVADO");
+});
+
+test("upload e download de anexo impõem perfil, limite e cabeçalhos privados", async () => {
+  const uploadPath = `/api/v1/formularios/${formularioId}/anexos`;
+  const deniedUpload = await fetch(`${baseUrl}${uploadPath}`, {
+    method: "POST",
+    headers: { Authorization: "Bearer aluno-token" },
+  });
+  assert.equal(deniedUpload.status, 403);
+  assert.equal(anexoUploadCalls, 0);
+
+  const missingFile = await fetch(`${baseUrl}${uploadPath}`, {
+    method: "POST",
+    headers: { Authorization: "Bearer assistente-token" },
+    body: new FormData(),
+  });
+  assert.equal(missingFile.status, 400);
+
+  const invalidMultipart = new FormData();
+  invalidMultipart.append("nome", "arquivo");
+  const invalid = await fetch(`${baseUrl}${uploadPath}`, {
+    method: "POST",
+    headers: { Authorization: "Bearer assistente-token" },
+    body: invalidMultipart,
+  });
+  assert.equal(invalid.status, 400);
+
+  const oversized = new FormData();
+  oversized.append(
+    "arquivo",
+    new Blob([new Uint8Array(10 * 1024 * 1024 + 1)], {
+      type: "application/pdf",
+    }),
+    "grande.pdf",
+  );
+  const tooLarge = await fetch(`${baseUrl}${uploadPath}`, {
+    method: "POST",
+    headers: { Authorization: "Bearer assistente-token" },
+    body: oversized,
+  });
+  assert.equal(tooLarge.status, 413);
+  assert.equal(anexoUploadCalls, 0);
+
+  const uploadForm = new FormData();
+  uploadForm.append(
+    "arquivo",
+    new Blob([Buffer.from("%PDF-1.7\nsynthetic")], {
+      type: "application/pdf",
+    }),
+    "laudo.pdf",
+  );
+  const uploaded = await fetch(`${baseUrl}${uploadPath}`, {
+    method: "POST",
+    headers: { Authorization: "Bearer assistente-token" },
+    body: uploadForm,
+  });
+  assert.equal(uploaded.status, 201);
+  assert.deepEqual(await uploaded.json(), {
+    id: anexoId,
+    nome: "laudo.pdf",
+    content_type: "application/pdf",
+    tamanho_bytes: 18,
+    enviado_em: "2026-11-23T12:50:00.000Z",
+  });
+  assert.equal(anexoUploadCalls, 1);
+  assert.equal(anexoUploadActorId, assistenteId);
+
+  const downloadPath = `${uploadPath}/${anexoId}`;
+  const deniedDownload = await fetch(`${baseUrl}${downloadPath}`, {
+    headers: { Authorization: "Bearer aluno-token" },
+  });
+  assert.equal(deniedDownload.status, 403);
+  assert.equal(anexoDownloadCalls, 0);
+
+  const downloaded = await fetch(`${baseUrl}${downloadPath}`, {
+    headers: { Authorization: "Bearer assistente-token" },
+  });
+  assert.equal(downloaded.status, 200);
+  assert.equal(downloaded.headers.get("content-type"), "application/pdf");
+  assert.equal(downloaded.headers.get("cache-control"), "private, no-store");
+  assert.equal(downloaded.headers.get("x-content-type-options"), "nosniff");
+  assert.match(downloaded.headers.get("content-disposition") ?? "", /laudo\.pdf/);
+  assert.deepEqual(
+    Buffer.from(await downloaded.arrayBuffer()),
+    Buffer.from("%PDF-1.7\nsynthetic"),
+  );
+  assert.equal(anexoDownloadCalls, 1);
+  assert.equal(anexoDownloadActorId, assistenteId);
 });
 
 test("PUT /formularios/:id/secoes/:secao valida o corpo e usa o ator autenticado", async () => {

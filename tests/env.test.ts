@@ -106,6 +106,47 @@ test("aceita configuração JWT sintética e aplica defaults", () => {
   assert.equal(env.AUTH_JWT_ISSUER, "paee-api");
   assert.equal(env.AUTH_JWT_AUDIENCE, "paee-client");
   assert.equal(env.AUTH_JWT_EXPIRES_IN_SECONDS, 3_600);
+  assert.equal(env.SUPABASE_STORAGE_BUCKET, "paee-documentos");
+});
+
+test("Storage Supabase é opcional, mas URL e chave devem ser configuradas juntas", () => {
+  const env = loadEnv({
+    ...baseTestEnv,
+    DATABASE_URL: validDatabaseUrl,
+    SUPABASE_URL: "https://paee-dev.supabase.co",
+    SUPABASE_SERVICE_ROLE_KEY: "synthetic-service-role-key",
+  });
+  assert.equal(env.SUPABASE_URL, "https://paee-dev.supabase.co");
+
+  assert.throws(
+    () =>
+      loadEnv({
+        ...baseTestEnv,
+        DATABASE_URL: validDatabaseUrl,
+        SUPABASE_URL: "https://paee-dev.supabase.co",
+      }),
+    (error: unknown) =>
+      error instanceof ZodError &&
+      error.issues.some((issue) => issue.path[0] === "SUPABASE_URL"),
+  );
+});
+
+test("rejeita URL Supabase insegura ou com caminho adicional", () => {
+  for (const url of [
+    "http://paee-dev.supabase.co",
+    "https://paee-dev.supabase.co/storage",
+  ]) {
+    assert.throws(
+      () =>
+        loadEnv({
+          ...baseTestEnv,
+          DATABASE_URL: validDatabaseUrl,
+          SUPABASE_URL: url,
+          SUPABASE_SERVICE_ROLE_KEY: "synthetic-service-role-key",
+        }),
+      ZodError,
+    );
+  }
 });
 
 test("rejeita expiração JWT fora dos limites ou não inteira", () => {

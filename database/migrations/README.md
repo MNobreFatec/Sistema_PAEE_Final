@@ -24,6 +24,28 @@ O provisionamento da primeira conta de coordenação permanece manual; a conta
 deve ser criada com `troca_senha_obrigatoria = TRUE` para seguir a política de
 troca no primeiro acesso.
 
+## Provisionamento do Storage privado
+
+A tabela de anexos usa `paee-documentos` como bucket padrão, mas migrations SQL
+não criam o bucket. No projeto Supabase de desenvolvimento, crie-o pelo painel
+de Storage com estas opções:
+
+- nome igual a `SUPABASE_STORAGE_BUCKET` (padrão: `paee-documentos`);
+- visibilidade privada, sem acesso público;
+- tamanho máximo de arquivo de 10 MiB;
+- tipo MIME permitido `application/pdf`.
+
+Configure `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` no ambiente do backend,
+sempre juntas. A chave de serviço concede privilégios elevados e nunca pode
+ser incluída no frontend, em commits, logs ou documentos. Não é necessário
+provisionar outra credencial de Storage para o cliente: upload e download
+passam pela API, que revalida o acesso ao formulário. Sem essas variáveis, o
+servidor pode iniciar, mas as operações de anexos respondem `503`.
+
+Após falha na substituição ou remoção, confira os metadados e objetos do bucket
+durante a manutenção para identificar objetos órfãos; não torne o bucket
+público como procedimento de recuperação.
+
 ## Próximas alterações
 
 - Não editar uma migration já aplicada em ambiente compartilhado.

@@ -132,7 +132,9 @@ A coordenação só assina após o assistente designado ter salvo pelo menos uma
 
 Validar MIME e assinatura `%PDF-` dos bytes; a extensão ou o MIME declarado pelo cliente não bastam. O bucket Supabase é privado. Persistir somente chave opaca e metadados; não usar o nome original como caminho. Na substituição, remover o objeto anterior somente depois de persistir o novo; em falha de persistência, remover o objeto recém-enviado. Depois da primeira assinatura, a substituição retorna `409`.
 
-**Erros:** `400` arquivo inválido; `401`; `403`; `404`; `409` formulário assinado/aprovado; `413` arquivo acima de 10 MiB.
+Configure `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` somente no ambiente do backend; as duas variáveis devem ser definidas juntas. `SUPABASE_STORAGE_BUCKET` é opcional e assume `paee-documentos`. Crie o bucket como privado no projeto Supabase de desenvolvimento e limite-o a 10 MiB e `application/pdf`. Não exponha a chave de serviço ao frontend nem crie URLs públicas/assinadas para esses arquivos. Sem a configuração do Storage, upload e download retornam `503`.
+
+**Erros:** `400` arquivo inválido; `401`; `403`; `404`; `409` formulário assinado/aprovado; `413` arquivo acima de 10 MiB; `503` Storage não configurado ou indisponível.
 
 ## `GET /api/v1/formularios/:id/anexos/:anexoId`
 
@@ -141,7 +143,7 @@ Validar MIME e assinatura `%PDF-` dos bytes; a extensão ou o MIME declarado pel
 
 **Sucesso:** conteúdo binário `application/pdf`, transmitido pelo backend com `Cache-Control: private, no-store` e `X-Content-Type-Options: nosniff`. Não emitir URL assinada nem tornar o bucket público.
 
-**Erros:** `401`; `403`; `404` formulário/anexo inexistente ou fora do escopo.
+**Erros:** `401`; `403`; `404` formulário/anexo inexistente ou fora do escopo; `503` Storage não configurado ou indisponível.
 
 ## Cenários mínimos
 

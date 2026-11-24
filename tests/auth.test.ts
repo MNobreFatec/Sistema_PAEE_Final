@@ -139,7 +139,7 @@ async function startApp(auth: AuthService): Promise<{
         return [];
       },
       async obter() {
-        return null;
+        throw new Error("Consulta de solicitação não esperada neste teste.");
       },
       async listarHistorico() {
         return [];
@@ -167,6 +167,14 @@ async function startApp(auth: AuthService): Promise<{
       },
       async aprovar() {
         throw new Error("Aprovação não esperada neste teste.");
+      },
+    },
+    anexos: {
+      async upload() {
+        throw new Error("Upload de anexo não esperado neste teste.");
+      },
+      async download() {
+        throw new Error("Download de anexo não esperado neste teste.");
       },
     },
   }).listen(0);
