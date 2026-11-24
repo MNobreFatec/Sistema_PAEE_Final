@@ -71,7 +71,7 @@ Nunca retornar stack trace, SQL, caminho local, credencial, token, hash de senha
 | Criar relatório | `401` | não | designação ativa | não | não |
 | Listar relatórios | `401` | não | próprios | não | não |
 | Consultar estatísticas gerais/individuais | `401` | não | não | sim | não |
-| Enviar feedback | `401` | sim | sim | não | sim |
+| Enviar feedback | `401` | sim | não | não | não |
 | Consultar feedback | `401` | não | não | sim | não |
 
 O backend aplica essas regras mesmo que a interface esconda botões. A autorização também confere propriedade, aluno relacionado, designação vigente e estado do recurso, não somente o perfil. A coordenação não cria relatórios nem envia feedback; o assistente não consulta a fila de solicitações nem relatórios de outros assistentes.

@@ -134,7 +134,7 @@ Aceita o mesmo filtro opcional `materia`. A resposta contém resumo público do 
 
 ### `POST /api/v1/feedback`
 
-**Acesso:** aluno, assistente ou professor autenticado. Coordenação não envia feedback.
+**Acesso:** somente aluno autenticado. Assistente, professor e coordenação não podem enviar feedback.
 
 **Payload:**
 
@@ -162,7 +162,7 @@ Aceita o mesmo filtro opcional `materia`. A resposta contém resumo público do 
 
 ### `GET /api/v1/feedback`
 
-**Acesso:** coordenação.
+**Acesso:** coordenação. Na interface, alunos acessam o formulário de envio; a coordenação acessa somente a listagem de feedbacks.
 **Objetivo:** consultar feedbacks recebidos.
 
 **Resposta `200`:** lista completa em ordem decrescente de criação, contendo assunto, avaliação, comentário e nome/e-mail snapshot do autor para gestão administrativa. Sem registros, retorna lista vazia; sem paginação nesta versão.

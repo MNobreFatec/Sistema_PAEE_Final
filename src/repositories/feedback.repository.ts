@@ -109,7 +109,7 @@ export class FeedbackRepository implements FeedbackStore {
          ON tipo.id_tipo_usuario = usuario.id_tipo_usuario
        WHERE usuario.public_id = $1::uuid
          AND usuario.ativo = TRUE
-         AND tipo.codigo IN ('ALUNO', 'ASSISTENTE', 'PROFESSOR')
+         AND tipo.codigo = 'ALUNO'
        RETURNING
          public_id::text AS public_id,
          nome_snapshot,

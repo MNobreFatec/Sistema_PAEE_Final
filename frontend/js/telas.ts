@@ -270,12 +270,10 @@ function setupRoleUI(user: PaeeUser): boolean {
     'assinaturas.html': ['COORDENADOR', 'ASSISTENTE'],
     'criar_relatorio.html': ['ASSISTENTE'],
     'usuarios.html': ['COORDENADOR'],
+    'feedback.html': ['ALUNO', 'COORDENADOR'],
   };
   const page = window.location.pathname.split('/').pop() || '';
-  const navRoles: Record<string, UserRole[]> = {
-    ...routeRoles,
-    'feedback.html': ['ALUNO', 'COORDENADOR', 'ASSISTENTE', 'PROFESSOR'],
-  };
+  const navRoles: Record<string, UserRole[]> = { ...routeRoles };
   document.querySelectorAll<HTMLAnchorElement>('a[href]').forEach(link => {
     const target = link.getAttribute('href')?.split('/').pop();
     const roles = target ? navRoles[target] : undefined;
@@ -295,6 +293,10 @@ function setupRoleUI(user: PaeeUser): boolean {
   });
   const allowedRoles = routeRoles[page];
   if (allowedRoles && !can(role, allowedRoles)) {
+    if (page === 'feedback.html') {
+      window.location.replace('/frontend/paginas/tela_inicial.html');
+      return false;
+    }
     document.querySelector('.content')?.replaceChildren(Object.assign(document.createElement('section'), {
       className: 'panel',
       textContent: 'Seu perfil não tem acesso a esta tela.',
@@ -626,7 +628,7 @@ async function loadReports() {
 }
 function setupFeedback() {
   const form = getElement<HTMLFormElement>('feedbackForm');
-  if (currentUser?.nivel_usuario === 'COORDENADOR') return;
+  if (currentUser?.nivel_usuario !== 'ALUNO') return;
   form?.addEventListener('submit', event => {
     event.preventDefault();
     void once(form, async () => {
@@ -655,7 +657,7 @@ export function togglePasswordVisibility(): void {
 
 async function loadFeedback() {
   const out = getElement<HTMLElement>('feedbacksResultado');
-  if (!out) return;
+  if (!out || currentUser?.nivel_usuario !== 'COORDENADOR') return;
   try {
     const rows = await api<FeedbackRow[]>('/api/feedback');
     out.innerHTML = rows.length

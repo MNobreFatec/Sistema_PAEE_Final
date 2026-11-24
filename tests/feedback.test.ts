@@ -109,7 +109,7 @@ test("repositório cria feedback com identidade consultada no servidor e parâme
   assert.match(calls[0]?.text ?? "", /usuario\.email/);
   assert.match(
     calls[0]?.text ?? "",
-    /tipo\.codigo IN \('ALUNO', 'ASSISTENTE', 'PROFESSOR'\)/,
+    /tipo\.codigo = 'ALUNO'/,
   );
 });
 
@@ -184,21 +184,21 @@ test("serviço permite somente perfis aprovados e deriva autoria do ator", async
   };
   const service = new FeedbackService(store);
 
-  for (const perfil of ["ALUNO", "ASSISTENTE", "PROFESSOR"] as const) {
-    await service.enviar({ id: userId, perfil }, normalizedFeedback);
-  }
-  assert.deepEqual(createActors, [userId, userId, userId]);
-
-  await assert.rejects(
-    service.enviar(
-      { id: userId, perfil: "COORDENADOR" },
-      normalizedFeedback,
-    ),
-    (error: unknown) =>
-      error instanceof ApiError &&
-      error.statusCode === 403 &&
-      error.code === "PERMISSAO_NEGADA",
+  await service.enviar(
+    { id: userId, perfil: "ALUNO" },
+    normalizedFeedback,
   );
+  assert.deepEqual(createActors, [userId]);
+
+  for (const perfil of ["ASSISTENTE", "PROFESSOR", "COORDENADOR"] as const) {
+    await assert.rejects(
+      service.enviar({ id: userId, perfil }, normalizedFeedback),
+      (error: unknown) =>
+        error instanceof ApiError &&
+        error.statusCode === 403 &&
+        error.code === "PERMISSAO_NEGADA",
+    );
+  }
   await assert.rejects(
     service.enviar(
       { id: userId, perfil: "ALUNO" },

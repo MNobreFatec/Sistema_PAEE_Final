@@ -412,6 +412,13 @@ before(async () => {
           trocaSenhaObrigatoria: false,
         };
       }
+      if (token === "professor-token") {
+        return {
+          id: assistenteId,
+          perfil: "PROFESSOR" as const,
+          trocaSenhaObrigatoria: false,
+        };
+      }
       throw new Error("Token de teste não esperado.");
     },
   };
@@ -637,6 +644,22 @@ test("feedback deriva autoria da sessão e restringe leitura à coordenação", 
     }),
   });
   assert.equal(coordinatorSubmission.status, 403);
+
+  for (const token of ["assistente-token", "professor-token"]) {
+    const submission = await fetch(`${baseUrl}/api/v1/feedback`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        assunto: "Usabilidade do sistema",
+        avaliacao: 5,
+        comentario: "O fluxo ficou fácil de acompanhar.",
+      }),
+    });
+    assert.equal(submission.status, 403);
+  }
   assert.equal(feedbackSendCalls, 0);
 
   const submitted = await fetch(`${baseUrl}/api/v1/feedback`, {

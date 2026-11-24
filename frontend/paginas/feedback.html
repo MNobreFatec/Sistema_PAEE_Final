@@ -74,14 +74,14 @@
       <h1>
        Feedback
       </h1>
-     <p data-role-hide="COORDENADOR">Sua opini&atilde;o contribui para melhorar os atendimentos.</p>
-     <p data-role-only="COORDENADOR">Consulte os feedbacks enviados pelos usu&aacute;rios.</p>
+     <p data-role-only="ALUNO">Sua opini&atilde;o ajuda a aprimorar o sistema e tamb&eacute;m a reconhecer o que j&aacute; funciona bem.</p>
+     <p data-role-only="COORDENADOR">Consulte os feedbacks enviados pelos alunos.</p>
      </div>
      <div class="date" id="date">
      </div>
     </div>
     <div class="cols">
-     <section class="panel" data-role-only="ALUNO,ASSISTENTE,PROFESSOR">
+     <section class="panel" data-role-only="ALUNO">
       <h3>
        Envie sua avalia&ccedil;&atilde;o
       </h3>
@@ -90,18 +90,6 @@
       </p>
       <form id="feedbackForm">
        <div class="form-grid">
-        <div class="field">
-         <label for="nome">
-          Nome
-         </label>
-         <input id="nome" name="nome" placeholder="Seu nome" required>
-        </div>
-        <div class="field">
-         <label for="email">
-          E-mail
-         </label>
-         <input id="email" name="email" autocomplete="email" placeholder="seu@email.com" required type="email">
-        </div>
         <div class="field full">
          <label for="assunto">
           Assunto
@@ -153,7 +141,7 @@
          <label for="comentario">
           Coment&aacute;rio
          </label>
-         <textarea id="comentario" placeholder="Conte como foi sua experi&ecirc;ncia..." required></textarea>
+         <textarea id="comentario" placeholder="Conte o que funcionou bem ou o que poderia melhorar..." required></textarea>
         </div>
        </div>
        <p>
@@ -167,24 +155,24 @@
      </section>
      <section class="panel" data-role-only="COORDENADOR">
       <h3>Feedbacks recebidos</h3>
-      <p class="muted">Consulte as avaliações enviadas pelos usuários.</p>
+      <p class="muted">Consulte as avaliações enviadas pelos alunos.</p>
       <div id="feedbacksResultado" aria-live="polite">Carregando feedbacks...</div>
      </section>
-     <section class="panel" data-role-hide="COORDENADOR">
+     <section class="panel" data-role-only="ALUNO">
       <h3>
-       Por que avaliar?
+       O que voc&ecirc; pode compartilhar
       </h3>
       <p class="muted">
-       Sua participa&ccedil;&atilde;o ajuda a identificar melhorias.
+       Vale contar tanto algo que pode melhorar quanto uma experi&ecirc;ncia positiva.
       </p>
       <div class="item">
-       &checkmark; Melhorar a experi&ecirc;ncia de uso
+       &checkmark; Conte sobre uma experi&ecirc;ncia boa que teve com o sistema ou atendimento
       </div>
       <div class="item">
-       &checkmark; Aperfei&ccedil;oar o atendimento
+       &checkmark; Destaque uma funcionalidade ou atitude da equipe que ajudou voc&ecirc;
       </div>
       <div class="item">
-       &checkmark; Identificar novas necessidades
+       &checkmark; Sugira melhorias para tornar sua experi&ecirc;ncia ainda melhor
       </div>
       <div class="note note--spaced">
        Os dados enviados são registrados pelo sistema.

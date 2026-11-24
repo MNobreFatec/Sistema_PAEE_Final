@@ -30,12 +30,8 @@ function validationError(error: ZodError): ApiError {
   );
 }
 
-function exigirRemetente(ator: FeedbackAtor): void {
-  if (
-    ator.perfil !== "ALUNO" &&
-    ator.perfil !== "ASSISTENTE" &&
-    ator.perfil !== "PROFESSOR"
-  ) {
+function exigirAluno(ator: FeedbackAtor): void {
+  if (ator.perfil !== "ALUNO") {
     throw new ApiError(403, "PERMISSAO_NEGADA", "Acesso não permitido.");
   }
 }
@@ -50,7 +46,7 @@ export class FeedbackService implements FeedbackServicePort {
   constructor(private readonly feedbacks: FeedbackStore) {}
 
   async enviar(ator: FeedbackAtor, input: unknown): Promise<Feedback> {
-    exigirRemetente(ator);
+    exigirAluno(ator);
     const parsedInput = criarFeedbackSchema.safeParse(input);
     if (!parsedInput.success) {
       throw validationError(parsedInput.error);

@@ -17,7 +17,7 @@ export function createFeedbackRouter(
     "/feedback",
     authenticate(auth),
     requirePasswordChangeComplete(),
-    authorize("ALUNO", "ASSISTENTE", "PROFESSOR"),
+    authorize("ALUNO"),
     controller.enviar,
   );
   router.get(
