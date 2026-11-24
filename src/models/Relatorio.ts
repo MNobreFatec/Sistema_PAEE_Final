@@ -23,6 +23,7 @@ export interface Relatorio {
   assistenteAutorId: string;
   designacaoId: string | null;
   categoriaIdSnapshot: string;
+  categoriaFuncional: string;
   dataRelatorio: string;
   dataInicio: string;
   dataFim: string;

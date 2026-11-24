@@ -177,6 +177,14 @@ async function startApp(auth: AuthService): Promise<{
         throw new Error("Download de anexo não esperado neste teste.");
       },
     },
+    relatorios: {
+      async criar() {
+        throw new Error("Criação de relatório não esperada neste teste.");
+      },
+      async listar() {
+        return [];
+      },
+    },
   }).listen(0);
   await once(server, "listening");
 

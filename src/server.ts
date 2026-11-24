@@ -3,12 +3,14 @@ import { loadEnv } from "./config/env.js";
 import { createDatabasePool } from "./database/pool.js";
 import { DesignacaoRepository } from "./repositories/designacao.repository.js";
 import { AnexoRepository } from "./repositories/anexo.repository.js";
+import { RelatorioRepository } from "./repositories/relatorio.repository.js";
 import { AssinaturaRepository } from "./repositories/assinatura.repository.js";
 import { FormularioRepository } from "./repositories/formulario.repository.js";
 import { SolicitacaoRepository } from "./repositories/solicitacao.repository.js";
 import { UsuarioRepository } from "./repositories/usuario.repository.js";
 import { AuthService } from "./services/auth.service.js";
 import { AnexoService } from "./services/anexo.service.js";
+import { RelatorioService } from "./services/relatorio.service.js";
 import { AssinaturaService } from "./services/assinatura.service.js";
 import { DesignacaoService } from "./services/designacao.service.js";
 import { FormularioService } from "./services/formulario.service.js";
@@ -25,6 +27,7 @@ const solicitacoesRepository = new SolicitacaoRepository(database);
 const formulariosRepository = new FormularioRepository(database);
 const assinaturasRepository = new AssinaturaRepository(database);
 const anexosRepository = new AnexoRepository(database);
+const relatoriosRepository = new RelatorioRepository(database);
 const users = new UsuarioRepository(database);
 const auth = new AuthService(users, env);
 const designacoes = new DesignacaoService(designacoesRepository);
@@ -42,6 +45,7 @@ const anexos = new AnexoService(
   formularios,
   env.SUPABASE_STORAGE_BUCKET,
 );
+const relatorios = new RelatorioService(relatoriosRepository);
 const userService = new UsuarioService(users);
 const app = createApp({
   database,
@@ -51,6 +55,7 @@ const app = createApp({
   designacoes,
   formularios,
   anexos,
+  relatorios,
 });
 const server = app.listen(env.PORT);
 

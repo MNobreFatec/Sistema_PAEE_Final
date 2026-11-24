@@ -8,6 +8,7 @@ import { createApp } from "../../src/app.js";
 import { loadEnv } from "../../src/config/env.js";
 import { createDatabasePool } from "../../src/database/pool.js";
 import { DesignacaoRepository } from "../../src/repositories/designacao.repository.js";
+import { RelatorioRepository } from "../../src/repositories/relatorio.repository.js";
 import { AnexoRepository } from "../../src/repositories/anexo.repository.js";
 import { AssinaturaRepository } from "../../src/repositories/assinatura.repository.js";
 import { FormularioRepository } from "../../src/repositories/formulario.repository.js";
@@ -19,6 +20,7 @@ import { DesignacaoService } from "../../src/services/designacao.service.js";
 import { AssinaturaService } from "../../src/services/assinatura.service.js";
 import { FormularioService } from "../../src/services/formulario.service.js";
 import { SolicitacaoService } from "../../src/services/solicitacao.service.js";
+import { RelatorioService } from "../../src/services/relatorio.service.js";
 import { UsuarioService } from "../../src/services/usuario.service.js";
 import { SupabasePrivateObjectStorage } from "../../src/storage/supabasePrivateObjectStorage.js";
 
@@ -50,6 +52,15 @@ interface DesignationResponse {
   assistente_id: string;
   data_inicio: string;
   data_fim: string | null;
+}
+
+interface ReportResponse {
+  id: string;
+  aluno_id: string;
+  assistente_autor_id: string;
+  categoria_funcional: string;
+  data_relatorio: string;
+  avaliacoes: Record<string, { nota: number; comentario: string }>;
 }
 
 const enabled = process.env.RUN_DATABASE_INTEGRATION_TESTS === "1";
@@ -202,6 +213,7 @@ test(
           formularios,
           env.SUPABASE_STORAGE_BUCKET,
         ),
+        relatorios: new RelatorioService(new RelatorioRepository(pool)),
       });
       server = app.listen(0, "127.0.0.1");
       await once(server, "listening");
@@ -441,6 +453,97 @@ test(
       assert.equal(forgedScope.status, 200);
       assert.equal((await forgedScope.json()).length, 0);
 
+      const reportBody = {
+        aluno_id: studentOne.alunoId,
+        data_relatorio: today,
+        data_inicio: today,
+        data_fim: today,
+        materia: `Integração ${marker}`,
+        titulo: "Relatório de teste",
+        tipo: "Acompanhamento",
+        descricao: "Relatório sintético da integração.",
+        avaliacoes: {
+          integracao_ambiente: { nota: 4 },
+          socializacao: { nota: 5, comentario: "Progresso." },
+        },
+      };
+      const unassignedReport = await fetch(
+        `${baseUrl}/api/v1/relatorios`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${loserToken}`,
+          },
+          body: JSON.stringify(reportBody),
+        },
+      );
+      assert.equal(unassignedReport.status, 404);
+
+      const createdReportResponse = await fetch(
+        `${baseUrl}/api/v1/relatorios`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${winnerToken}`,
+          },
+          body: JSON.stringify(reportBody),
+        },
+      );
+      assert.equal(createdReportResponse.status, 201);
+      const createdReport =
+        (await createdReportResponse.json()) as ReportResponse;
+      assert.match(createdReport.id, /^rel_/);
+      assert.equal(createdReport.aluno_id, studentOne.alunoId);
+      assert.equal(
+        createdReport.assistente_autor_id,
+        winnerAssistant.publicId,
+      );
+      assert.equal(createdReport.categoria_funcional, "AUTISMO");
+      assert.equal("categoria_id_snapshot" in createdReport, false);
+      assert.equal("campos_especificos" in createdReport, false);
+      assert.deepEqual(createdReport.avaliacoes, {
+        integracao_ambiente: { nota: 4, comentario: "" },
+        socializacao: { nota: 5, comentario: "Progresso." },
+      });
+
+      const winnerReports = await fetch(
+        `${baseUrl}/api/v1/relatorios`,
+        { headers: { Authorization: `Bearer ${winnerToken}` } },
+      );
+      assert.equal(winnerReports.status, 200);
+      const winnerReportItems =
+        (await winnerReports.json()) as ReportResponse[];
+      assert.equal(winnerReportItems.length, 1);
+      assert.equal(winnerReportItems[0]?.id, createdReport.id);
+
+      const loserReports = await fetch(
+        `${baseUrl}/api/v1/relatorios`,
+        { headers: { Authorization: `Bearer ${loserToken}` } },
+      );
+      assert.equal(loserReports.status, 200);
+      assert.deepEqual(await loserReports.json(), []);
+
+      const mismatchedAspects = await fetch(
+        `${baseUrl}/api/v1/relatorios`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${winnerToken}`,
+          },
+          body: JSON.stringify({
+            ...reportBody,
+            avaliacoes: {
+              adaptacao_ambiente: { nota: 4 },
+              ferramentas_auxilio: { nota: 5 },
+            },
+          }),
+        },
+      );
+      assert.equal(mismatchedAspects.status, 400);
+
       const persistedDesignation = await pool.query<{
         criado_por: string;
         data_inicio: string;
@@ -495,6 +598,12 @@ test(
             [requestReason],
           );
           await cleanup.query(
+            `DELETE FROM public.relatorios
+             WHERE id_aluno = ANY($1::bigint[])
+                OR id_assistente_autor = ANY($2::bigint[])`,
+            [studentIds, userIds],
+          );
+          await cleanup.query(
             `DELETE FROM public.designacoes
              WHERE id_aluno = ANY($1::bigint[])
                 OR id_assistente = ANY($2::bigint[])
@@ -516,6 +625,7 @@ test(
             students: number;
             solicitations: number;
             designations: number;
+            reports: number;
           }>(
             `SELECT
                (SELECT COUNT(*)::int FROM public.usuarios
@@ -525,12 +635,16 @@ test(
                (SELECT COUNT(*)::int FROM public.solicitacoes
                 WHERE motivo = $3) AS solicitations,
                (SELECT COUNT(*)::int FROM public.designacoes d
-                WHERE d.id_aluno = ANY($4::bigint[])) AS designations`,
+                WHERE d.id_aluno = ANY($4::bigint[])) AS designations,
+               (SELECT COUNT(*)::int FROM public.relatorios r
+                WHERE r.id_aluno = ANY($4::bigint[])
+                   OR r.id_assistente_autor = ANY($5::bigint[])) AS reports`,
             [
               `${emailPrefix}-%@example.invalid`,
               `${enrollmentPrefix}-%`,
               requestReason,
               studentIds,
+              userIds,
             ],
           );
           assert.deepEqual(leftovers.rows[0], {
@@ -538,6 +652,7 @@ test(
             students: 0,
             solicitations: 0,
             designations: 0,
+            reports: 0,
           });
         } catch (error) {
           try {

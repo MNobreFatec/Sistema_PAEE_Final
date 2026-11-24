@@ -287,6 +287,14 @@ test(
           formularios,
           storageBucket,
         ),
+        relatorios: {
+          async criar() {
+            throw new Error("Criação de relatório não esperada neste teste.");
+          },
+          async listar() {
+            return [];
+          },
+        },
       });
       server = app.listen(0, "127.0.0.1");
       await once(server, "listening");

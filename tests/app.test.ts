@@ -8,6 +8,8 @@ import type { FormularioServicePort } from "../src/services/formulario.service.j
 import { secaoFormularioSchema } from "../src/schemas/formulario.schema.js";
 import type { DesignacaoServicePort } from "../src/services/designacao.service.js";
 import type { SolicitacaoService } from "../src/services/solicitacao.service.js";
+import type { RelatorioServicePort } from "../src/services/relatorio.service.js";
+import type { Relatorio } from "../src/models/Relatorio.js";
 
 let server: Server;
 let baseUrl: string;
@@ -44,6 +46,10 @@ let anexoUploadCalls = 0;
 let anexoUploadActorId: string | undefined;
 let anexoDownloadCalls = 0;
 let anexoDownloadActorId: string | undefined;
+let relatorioCreateCalls = 0;
+let relatorioCreateActorId: string | undefined;
+let relatorioListCalls = 0;
+let relatorioListActorId: string | undefined;
 
 const alunoId = "usr_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const coordenadorId = "usr_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -240,6 +246,53 @@ const anexos: AnexoServicePort = {
   },
 };
 
+const relatorioFixture: Relatorio = {
+  id: "rel_11111111-1111-4111-8111-111111111111",
+  alunoId: designacaoAlunoId,
+  assistenteAutorId: assistenteId,
+  designacaoId: "des_11111111-1111-4111-8111-111111111111",
+  categoriaIdSnapshot: "10",
+  categoriaFuncional: "AUTISMO",
+  dataRelatorio: "2026-11-23",
+  dataInicio: "2026-11-01",
+  dataFim: "2026-11-23",
+  materia: "Matemática",
+  titulo: "Relatório mensal",
+  tipo: "Acompanhamento",
+  descricao: "Acompanhamento do período.",
+  observacao: "",
+  camposEspecificos: {},
+  situacao: "Em andamento",
+  criadoEm: "2026-11-23T12:00:00.000Z",
+  avaliacoes: [
+    {
+      aspectoCodigo: "integracao_ambiente",
+      aspectoNome: "Integração ao ambiente",
+      nota: 4,
+      comentario: "",
+    },
+    {
+      aspectoCodigo: "socializacao",
+      aspectoNome: "Socialização",
+      nota: 5,
+      comentario: "Progresso.",
+    },
+  ],
+};
+
+const relatorios: RelatorioServicePort = {
+  async criar(ator) {
+    relatorioCreateCalls += 1;
+    relatorioCreateActorId = ator.id;
+    return relatorioFixture;
+  },
+  async listar(ator) {
+    relatorioListCalls += 1;
+    relatorioListActorId = ator.id;
+    return [];
+  },
+};
+
 before(async () => {
   const database = {
     async query() {
@@ -316,6 +369,7 @@ before(async () => {
     designacoes,
     formularios,
     anexos,
+    relatorios,
   }).listen(0);
   await once(server, "listening");
 
@@ -372,6 +426,47 @@ test("GET /usuarios/me usa a identidade autenticada, não um ID da query", async
   assert.equal(response.status, 200);
   assert.equal(body.id, alunoId);
   assert.equal(meRequestedId, alunoId);
+});
+
+test("relatórios exigem assistente e usam a identidade autenticada", async () => {
+  const anonymous = await fetch(`${baseUrl}/api/v1/relatorios`);
+  assert.equal(anonymous.status, 401);
+
+  const forbidden = await fetch(`${baseUrl}/api/v1/relatorios`, {
+    headers: { Authorization: "Bearer coordenador-token" },
+  });
+  assert.equal(forbidden.status, 403);
+  assert.equal(relatorioListCalls, 0);
+
+  const listed = await fetch(`${baseUrl}/api/v1/relatorios?assistente_id=${alunoId}`, {
+    headers: { Authorization: "Bearer assistente-token" },
+  });
+  assert.equal(listed.status, 200);
+  assert.deepEqual(await listed.json(), []);
+  assert.equal(relatorioListCalls, 1);
+  assert.equal(relatorioListActorId, assistenteId);
+
+  const created = await fetch(`${baseUrl}/api/v1/relatorios`, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer assistente-token",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ aluno_id: designacaoAlunoId }),
+  });
+  assert.equal(created.status, 201);
+  const result = await created.json();
+  assert.equal(result.id, relatorioFixture.id);
+  assert.equal(result.assistente_autor_id, assistenteId);
+  assert.equal(result.categoria_funcional, "AUTISMO");
+  assert.deepEqual(result.avaliacoes, {
+    integracao_ambiente: { nota: 4, comentario: "" },
+    socializacao: { nota: 5, comentario: "Progresso." },
+  });
+  assert.equal("categoriaIdSnapshot" in result, false);
+  assert.equal("campos_especificos" in result, false);
+  assert.equal(relatorioCreateCalls, 1);
+  assert.equal(relatorioCreateActorId, assistenteId);
 });
 
 test("rotas administrativas exigem o perfil de coordenador", async () => {

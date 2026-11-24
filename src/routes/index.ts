@@ -5,6 +5,7 @@ import type { AuthService } from "../services/auth.service.js";
 import type { SolicitacaoService } from "../services/solicitacao.service.js";
 import type { FormularioServicePort } from "../services/formulario.service.js";
 import type { AnexoServicePort } from "../services/anexo.service.js";
+import type { RelatorioServicePort } from "../services/relatorio.service.js";
 import type { UsuarioService } from "../services/usuario.service.js";
 import { createApiV1Router } from "./v1/index.js";
 import { createHealthRouter } from "./health.routes.js";
@@ -29,6 +30,7 @@ export function createRoutes(
   designacoes: DesignacaoServicePort,
   formularios: FormularioServicePort,
   anexos: AnexoServicePort,
+  relatorios: RelatorioServicePort,
 ) {
   const routes = Router();
 
@@ -42,6 +44,7 @@ export function createRoutes(
       designacoes,
       formularios,
       anexos,
+      relatorios,
     ),
   );
 
