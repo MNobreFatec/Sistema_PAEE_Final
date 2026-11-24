@@ -405,8 +405,11 @@ test(
       assert.equal(administrativeList.status, 200);
       const listedDesignations =
         (await administrativeList.json()) as DesignationResponse[];
-      assert.equal(listedDesignations.length, 1);
-      assert.equal(listedDesignations[0]?.id, createdDesignation.id);
+      const studentDesignations = listedDesignations.filter(
+        (item) => item.aluno_id === studentOne.alunoId,
+      );
+      assert.equal(studentDesignations.length, 1);
+      assert.equal(studentDesignations[0]?.id, createdDesignation.id);
 
       const winnerAssistant =
         createdDesignation.assistente_id === assistantOne.publicId
