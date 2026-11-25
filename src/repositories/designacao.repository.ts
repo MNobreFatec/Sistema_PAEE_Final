@@ -29,6 +29,7 @@ export interface DesignacaoStore {
     input: CriarDesignacaoInput,
   ): Promise<DesignacaoCriada>;
   listAll(): Promise<DesignacaoListaItem[]>;
+  end(actorId: string, designationId: string): Promise<DesignacaoListaItem>;
   listStudents(): Promise<AlunoAdministrativo[]>;
   listActiveStudentsForAssistant(
     assistantId: string,
@@ -43,6 +44,8 @@ interface DesignacaoCriadaRow extends QueryResultRow {
   public_id: string;
   data_inicio: string;
   data_fim: string | null;
+  encerrada_em: Date | null;
+  ativa: boolean;
   criado_em: Date;
 }
 
@@ -55,6 +58,8 @@ interface DesignacaoListaRow extends QueryResultRow {
   assistente_nome: string;
   data_inicio: string;
   data_fim: string | null;
+  encerrada_em: Date | null;
+  ativa: boolean;
   criado_em: Date;
 }
 
@@ -102,6 +107,8 @@ function mapDesignation(row: DesignacaoListaRow): DesignacaoListaItem {
     assistenteNome: row.assistente_nome,
     dataInicio: row.data_inicio,
     dataFim: row.data_fim,
+    encerradaEm: row.encerrada_em?.toISOString() ?? null,
+    ativa: row.ativa,
     criadoEm: row.criado_em.toISOString(),
   };
 }
@@ -197,6 +204,7 @@ export class DesignacaoRepository implements DesignacaoStore {
         `SELECT 1
          FROM public.designacoes
          WHERE id_aluno = $1
+           AND encerrada_em IS NULL
            AND ($2::date IS NULL OR data_inicio <= $2::date)
            AND (data_fim IS NULL OR data_fim >= $3::date)
          LIMIT 1`,
@@ -218,6 +226,10 @@ export class DesignacaoRepository implements DesignacaoStore {
            public_id::text AS public_id,
            data_inicio::text AS data_inicio,
            data_fim::text AS data_fim,
+           encerrada_em,
+           (encerrada_em IS NULL
+             AND data_inicio <= CURRENT_DATE
+             AND (data_fim IS NULL OR data_fim >= CURRENT_DATE)) AS ativa,
            criado_em`,
         [
           studentId,
@@ -239,6 +251,8 @@ export class DesignacaoRepository implements DesignacaoStore {
         assistenteId: formatPublicId(userPrefix, assistantUuid),
         dataInicio: row.data_inicio,
         dataFim: row.data_fim,
+        encerradaEm: row.encerrada_em?.toISOString() ?? null,
+        ativa: row.ativa,
         criadoEm: row.criado_em.toISOString(),
       };
     } catch (error) {
@@ -267,6 +281,10 @@ export class DesignacaoRepository implements DesignacaoStore {
          u.nome AS assistente_nome,
          d.data_inicio::text AS data_inicio,
          d.data_fim::text AS data_fim,
+         d.encerrada_em,
+         (d.encerrada_em IS NULL
+           AND d.data_inicio <= CURRENT_DATE
+           AND (d.data_fim IS NULL OR d.data_fim >= CURRENT_DATE)) AS ativa,
          d.criado_em
        FROM public.designacoes AS d
        JOIN public.alunos AS a ON a.id_aluno = d.id_aluno
@@ -276,6 +294,118 @@ export class DesignacaoRepository implements DesignacaoStore {
     );
 
     return result.rows.map(mapDesignation);
+  }
+
+  async end(
+    actorId: string,
+    designationId: string,
+  ): Promise<DesignacaoListaItem> {
+    const actorUuid = parsePublicId(actorId, userPrefix);
+    const designationUuid = parsePublicId(designationId, designationPrefix);
+    if (!actorUuid) {
+      throw new ApiError(401, "TOKEN_INVALIDO", "Token inválido ou expirado.");
+    }
+    if (!designationUuid) {
+      throw new ApiError(
+        404,
+        "DESIGNACAO_NAO_ENCONTRADA",
+        "Designação não encontrada.",
+      );
+    }
+
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const actor = await client.query<IdRow>(
+        `SELECT u.id_usuario::text AS id
+         FROM public.usuarios AS u
+         JOIN public.tipos_usuario AS t
+           ON t.id_tipo_usuario = u.id_tipo_usuario
+         WHERE u.public_id = $1::uuid
+           AND u.ativo = TRUE
+           AND t.codigo = 'COORDENADOR'
+         FOR SHARE OF u`,
+        [actorUuid],
+      );
+      if (!actor.rows[0]) {
+        throw new ApiError(403, "PERMISSAO_NEGADA", "Acesso não permitido.");
+      }
+
+      const target = await client.query<IdRow>(
+        `SELECT d.id_designacao::text AS id
+         FROM public.designacoes AS d
+         WHERE d.public_id = $1::uuid
+           AND d.encerrada_em IS NULL
+           AND d.data_inicio <= CURRENT_DATE
+           AND (d.data_fim IS NULL OR d.data_fim >= CURRENT_DATE)
+         FOR UPDATE OF d`,
+        [designationUuid],
+      );
+      const targetId = target.rows[0]?.id;
+      if (!targetId) {
+        throw new ApiError(
+          409,
+          "DESIGNACAO_INATIVA",
+          "A designação não está ativa ou já foi encerrada.",
+        );
+      }
+
+      await client.query(
+        "UPDATE public.designacoes SET encerrada_em = NOW() WHERE id_designacao = $1",
+        [targetId],
+      );
+      await client.query(
+        `INSERT INTO public.auditoria (
+           ator_id_usuario,
+           ator_papel_snapshot,
+           acao,
+           entidade,
+           alvo_id
+         )
+         VALUES ($1, 'COORDENADOR', 'ENCERRAR_DESIGNACAO', 'designacao', $2)`,
+        [actor.rows[0].id, designationId],
+      );
+      const ended = await client.query<DesignacaoListaRow>(
+        `SELECT
+           d.public_id::text AS designacao_public_id,
+           a.public_id::text AS aluno_public_id,
+           aluno.nome AS aluno_nome,
+           a.matricula,
+           assistente.public_id::text AS assistente_public_id,
+           assistente.nome AS assistente_nome,
+           d.data_inicio::text AS data_inicio,
+           d.data_fim::text AS data_fim,
+           d.encerrada_em,
+           FALSE AS ativa,
+           d.criado_em
+         FROM public.designacoes AS d
+         JOIN public.alunos AS a ON a.id_aluno = d.id_aluno
+         JOIN public.usuarios AS aluno ON aluno.id_usuario = a.id_usuario
+         JOIN public.usuarios AS assistente
+           ON assistente.id_usuario = d.id_assistente
+         WHERE d.id_designacao = $1`,
+        [targetId],
+      );
+      const row = ended.rows[0];
+      if (!row) {
+        throw new Error("Designação encerrada não foi retornada.");
+      }
+
+      await client.query("COMMIT");
+      return mapDesignation(row);
+    } catch (error) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (rollbackError) {
+        console.error(
+          "Falha ao reverter o encerramento da designação.",
+          rollbackError,
+        );
+      }
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async listStudents(): Promise<AlunoAdministrativo[]> {
@@ -336,6 +466,7 @@ export class DesignacaoRepository implements DesignacaoStore {
          AND aluno.ativo = TRUE
          AND tal.codigo = 'ALUNO'
          AND c.ativo = TRUE
+         AND d.encerrada_em IS NULL
          AND d.data_inicio <= CURRENT_DATE
          AND (d.data_fim IS NULL OR d.data_fim >= CURRENT_DATE)
        ORDER BY aluno.nome, a.matricula`,

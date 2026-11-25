@@ -151,6 +151,12 @@ async function startApp(auth: AuthService): Promise<{
         throw new Error("Atualização de status não esperada neste teste.");
       },
     },
+    anexosSolicitacao: {
+      async listar() { throw new Error("Listagem de documentos não esperada neste teste."); },
+      async enviar() { throw new Error("Envio de documentos não esperado neste teste."); },
+      async baixar() { throw new Error("Download de documento não esperado neste teste."); },
+      async remover() { throw new Error("Remoção de documento não esperada neste teste."); },
+    },
     designacoes,
     formularios: {
       async listar() {

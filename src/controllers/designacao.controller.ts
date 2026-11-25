@@ -54,6 +54,8 @@ export function createDesignacaoController(
         assistente_id: created.assistenteId,
         data_inicio: created.dataInicio,
         data_fim: created.dataFim,
+        encerrada_em: created.encerradaEm,
+        ativa: created.ativa,
         criado_em: created.criadoEm,
       });
     } catch (error) {
@@ -76,9 +78,38 @@ export function createDesignacaoController(
           assistente_nome: item.assistenteNome,
           data_inicio: item.dataInicio,
           data_fim: item.dataFim,
+          encerrada_em: item.encerradaEm,
+          ativa: item.ativa,
           criado_em: item.criadoEm,
         })),
       );
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  const encerrar: DesignacaoHandler = async (request, response, next) => {
+    try {
+      const designacaoId = request.params.id;
+      const ended = await service.encerrar(
+        response.locals.authenticatedUser,
+        Array.isArray(designacaoId)
+          ? designacaoId[0] ?? ""
+          : designacaoId ?? "",
+      );
+      response.status(200).json({
+        id: ended.id,
+        aluno_id: ended.alunoId,
+        aluno_nome: ended.alunoNome,
+        matricula: ended.matricula,
+        assistente_id: ended.assistenteId,
+        assistente_nome: ended.assistenteNome,
+        data_inicio: ended.dataInicio,
+        data_fim: ended.dataFim,
+        encerrada_em: ended.encerradaEm,
+        ativa: ended.ativa,
+        criado_em: ended.criadoEm,
+      });
     } catch (error) {
       next(error);
     }
@@ -125,5 +156,5 @@ export function createDesignacaoController(
     }
   };
 
-  return { criar, listar, listarAlunos, listarAlunosDesignados };
+  return { criar, listar, encerrar, listarAlunos, listarAlunosDesignados };
 }
