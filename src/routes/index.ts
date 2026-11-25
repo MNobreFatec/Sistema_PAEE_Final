@@ -3,6 +3,7 @@ import type { DatabaseProbe } from "../database/health.js";
 import type { DesignacaoServicePort } from "../services/designacao.service.js";
 import type { AuthService } from "../services/auth.service.js";
 import type { SolicitacaoService } from "../services/solicitacao.service.js";
+import type { SolicitacaoAnexoServicePort } from "../services/solicitacao-anexo.service.js";
 import type { FormularioServicePort } from "../services/formulario.service.js";
 import type { AnexoServicePort } from "../services/anexo.service.js";
 import type { RelatorioServicePort } from "../services/relatorio.service.js";
@@ -29,6 +30,7 @@ export function createRoutes(
     SolicitacaoService,
     "criar" | "listar" | "obter" | "listarHistorico" | "alterarStatus"
   >,
+  anexosSolicitacao: SolicitacaoAnexoServicePort,
   designacoes: DesignacaoServicePort,
   formularios: FormularioServicePort,
   anexos: AnexoServicePort,
@@ -45,6 +47,7 @@ export function createRoutes(
       auth,
       users,
       solicitacoes,
+      anexosSolicitacao,
       designacoes,
       formularios,
       anexos,

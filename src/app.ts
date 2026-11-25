@@ -5,6 +5,7 @@ import { notFound } from "./middlewares/notFound.js";
 import type { DesignacaoServicePort } from "./services/designacao.service.js";
 import type { AuthService } from "./services/auth.service.js";
 import type { SolicitacaoService } from "./services/solicitacao.service.js";
+import type { SolicitacaoAnexoServicePort } from "./services/solicitacao-anexo.service.js";
 import type { FormularioServicePort } from "./services/formulario.service.js";
 import type { AnexoServicePort } from "./services/anexo.service.js";
 import type { RelatorioServicePort } from "./services/relatorio.service.js";
@@ -30,6 +31,7 @@ export interface AppDependencies {
     SolicitacaoService,
     "criar" | "listar" | "obter" | "listarHistorico" | "alterarStatus"
   >;
+  anexosSolicitacao: SolicitacaoAnexoServicePort;
   designacoes: DesignacaoServicePort;
   formularios: FormularioServicePort;
   anexos: AnexoServicePort;
@@ -48,6 +50,7 @@ export function createApp(dependencies: AppDependencies) {
       dependencies.auth,
       dependencies.users,
       dependencies.solicitacoes,
+      dependencies.anexosSolicitacao,
       dependencies.designacoes,
       dependencies.formularios,
       dependencies.anexos,

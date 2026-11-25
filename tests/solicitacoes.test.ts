@@ -80,6 +80,7 @@ function unusedConsultaMethods() {
 
 test("solicitação aceita motivo válido e rejeita payload de identidade ou estado", () => {
   assert.deepEqual(criarSolicitacaoSchema.parse({ motivo: "Apoio nas atividades" }), {
+    tipo: "SOLICITACAO_PAEE",
     motivo: "Apoio nas atividades",
   });
   assert.equal(criarSolicitacaoSchema.safeParse({ motivo: "   abc " }).success, false);
