@@ -29,6 +29,8 @@ function toResponse(relatorio: Relatorio) {
     descricao: relatorio.descricao,
     observacao: relatorio.observacao,
     situacao: relatorio.situacao,
+    status_envio: relatorio.statusEnvio,
+    enviado_em: relatorio.enviadoEm,
     criado_em: relatorio.criadoEm,
     avaliacoes: Object.fromEntries(
       relatorio.avaliacoes.map((avaliacao) => [
@@ -57,6 +59,33 @@ export function createRelatorioController(
     }
   };
 
+  const atualizar: RelatorioHandler = async (request, response, next) => {
+    try {
+      const relatorioId = request.params.id;
+      const relatorio = await service.atualizar(
+        response.locals.authenticatedUser,
+        Array.isArray(relatorioId) ? relatorioId[0] ?? "" : relatorioId ?? "",
+        request.body,
+      );
+      response.status(200).json(toResponse(relatorio));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  const enviar: RelatorioHandler = async (request, response, next) => {
+    try {
+      const relatorioId = request.params.id;
+      const relatorio = await service.enviar(
+        response.locals.authenticatedUser,
+        Array.isArray(relatorioId) ? relatorioId[0] ?? "" : relatorioId ?? "",
+      );
+      response.status(200).json(toResponse(relatorio));
+    } catch (error) {
+      next(error);
+    }
+  };
+
   const listar: RelatorioHandler = async (request, response, next) => {
     try {
       const page = await service.listar(
@@ -72,5 +101,5 @@ export function createRelatorioController(
     }
   };
 
-  return { criar, listar };
+  return { criar, atualizar, enviar, listar };
 }

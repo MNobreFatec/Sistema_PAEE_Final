@@ -20,11 +20,25 @@ export function createRelatorioRouter(
     authorize("ASSISTENTE"),
     controller.criar,
   );
+  router.put(
+    "/relatorios/:id",
+    authenticate(auth),
+    requirePasswordChangeComplete(),
+    authorize("ASSISTENTE"),
+    controller.atualizar,
+  );
+  router.post(
+    "/relatorios/:id/enviar",
+    authenticate(auth),
+    requirePasswordChangeComplete(),
+    authorize("ASSISTENTE"),
+    controller.enviar,
+  );
   router.get(
     "/relatorios",
     authenticate(auth),
     requirePasswordChangeComplete(),
-    authorize("ASSISTENTE"),
+    authorize("ASSISTENTE", "COORDENADOR"),
     controller.listar,
   );
 

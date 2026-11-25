@@ -16,6 +16,7 @@ export const SITUACOES_RELATORIO = [
 ] as const;
 
 export type SituacaoRelatorio = (typeof SITUACOES_RELATORIO)[number];
+export type StatusEnvioRelatorio = "RASCUNHO" | "ENVIADO_COORDENACAO";
 
 const ASPECTOS_RELATORIO = [
   "adaptacao_ambiente",
@@ -44,6 +45,8 @@ export interface RelatorioDto {
   descricao: string;
   observacao: string;
   situacao: SituacaoRelatorio;
+  status_envio: StatusEnvioRelatorio;
+  enviado_em: string | null;
   criado_em: string;
   avaliacoes: Record<string, AvaliacaoRelatorioDto>;
 }
@@ -55,7 +58,7 @@ export interface CriarRelatorioInput {
   data_fim: string;
   materia: string;
   titulo: string;
-  tipo: TipoRelatorio;
+  tipo: "Acompanhamento";
   descricao: string;
   observacao?: string;
   situacao: SituacaoRelatorio;
@@ -119,6 +122,10 @@ function isSituacao(value: unknown): value is SituacaoRelatorio {
     SITUACOES_RELATORIO.some((situacao) => situacao === value);
 }
 
+function isStatusEnvio(value: unknown): value is StatusEnvioRelatorio {
+  return value === "RASCUNHO" || value === "ENVIADO_COORDENACAO";
+}
+
 function parseAvaliacao(value: unknown): AvaliacaoRelatorioDto {
   if (
     !isRecord(value) ||
@@ -173,6 +180,8 @@ function parseRelatorio(value: unknown): RelatorioDto {
     !isText(value.descricao) ||
     !isText(value.observacao) ||
     !isSituacao(value.situacao) ||
+    !isStatusEnvio(value.status_envio) ||
+    !(value.enviado_em === null || isNonEmptyText(value.enviado_em)) ||
     !isNonEmptyText(value.criado_em)
   ) {
     return invalidResponse();
@@ -191,6 +200,8 @@ function parseRelatorio(value: unknown): RelatorioDto {
     descricao: value.descricao,
     observacao: value.observacao,
     situacao: value.situacao,
+    status_envio: value.status_envio,
+    enviado_em: value.enviado_em,
     criado_em: value.criado_em,
     avaliacoes: parseAvaliacoes(value.avaliacoes),
   };
@@ -318,7 +329,7 @@ function assertCreateInput(input: CriarRelatorioInput): void {
     input.titulo.length > 200 ||
     !input.descricao.trim() ||
     (input.observacao !== undefined && typeof input.observacao !== "string") ||
-    !isTipo(input.tipo) ||
+    input.tipo !== "Acompanhamento" ||
     !isSituacao(input.situacao)
   ) {
     throw new TypeError("Os dados do relatório são inválidos.");
@@ -356,6 +367,29 @@ export async function criarRelatorio(
     method: "POST",
     body: JSON.stringify(input),
   });
+  return parseRelatorio(value);
+}
+
+export async function atualizarRelatorio(
+  id: string,
+  input: CriarRelatorioInput,
+): Promise<RelatorioDto> {
+  assertCreateInput(input);
+  const value: unknown = await apiRequest(
+    `/relatorios/${encodeURIComponent(id)}`,
+    {
+      method: "PUT",
+      body: JSON.stringify(input),
+    },
+  );
+  return parseRelatorio(value);
+}
+
+export async function enviarRelatorio(id: string): Promise<RelatorioDto> {
+  const value: unknown = await apiRequest(
+    `/relatorios/${encodeURIComponent(id)}/enviar`,
+    { method: "POST" },
+  );
   return parseRelatorio(value);
 }
 
