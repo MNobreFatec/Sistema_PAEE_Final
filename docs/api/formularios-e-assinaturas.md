@@ -6,7 +6,7 @@ Define o acesso ao formulário associado à solicitação, a edição de suas se
 
 O `:id` da rota é um identificador público opaco, nunca uma chave interna do banco. A máquina de estados é `RASCUNHO` → `EM_PREENCHIMENTO` → `AGUARDANDO_ASSINATURAS` → `APROVADO`; contrato e schema do banco usam exatamente esses valores. A primeira seção salva move o formulário para `EM_PREENCHIMENTO`. A assinatura da coordenação move formulário e solicitação para `AGUARDANDO_ASSINATURAS`. A assinatura do assistente autor mantém esse estado até a aprovação final, que move o formulário para `APROVADO` e a solicitação para `APROVADA`.
 
-Não há edição nem substituição de anexo depois da primeira assinatura. A coordenação pode devolver a solicitação de `AGUARDANDO_ASSINATURAS` para `EM_PREENCHIMENTO`; essa transição invalida e audita as assinaturas existentes na mesma transação que atualiza solicitação e formulário. Após a correção, a coordenação e o assistente autor devem assinar novamente, nessa ordem. A devolução não preserva as assinaturas anteriores como aprovações do conteúdo revisado.
+Depois da primeira assinatura, a edição das seções fica bloqueada. O PDF é opcional; enquanto as assinaturas estão em andamento, somente o perfil que registrou a assinatura mais recente pode substituir o arquivo. A coordenação pode devolver a solicitação de `AGUARDANDO_ASSINATURAS` para `EM_PREENCHIMENTO`; essa transição invalida e audita as assinaturas existentes na mesma transação que atualiza solicitação e formulário. Após a correção, a coordenação e o assistente autor devem assinar novamente, nessa ordem. A devolução não preserva as assinaturas anteriores como aprovações do conteúdo revisado.
 
 ## `GET /api/v1/formularios`
 
@@ -113,7 +113,7 @@ A coordenação só assina após o assistente designado ter salvo pelo menos uma
 ## `POST /api/v1/formularios/:id/anexos`
 
 **Acesso:** coordenação ou assistente com designação ativa; o assistente deve ser o autor se já houver um.
-**Objetivo:** enviar ou substituir o único PDF associado ao formulário, antes de qualquer assinatura.
+**Objetivo:** enviar ou substituir o único PDF associado ao formulário. É opcional e não é pré-requisito para assinar.
 
 **Formato:** `multipart/form-data`, parte de arquivo chamada `arquivo`.
 **Limite:** 10 MiB (10 × 1024 × 1024 bytes), tamanho mínimo de 1 byte.
@@ -130,11 +130,11 @@ A coordenação só assina após o assistente designado ter salvo pelo menos uma
 }
 ```
 
-Validar MIME e assinatura `%PDF-` dos bytes; a extensão ou o MIME declarado pelo cliente não bastam. O bucket Supabase é privado. Persistir somente chave opaca e metadados; não usar o nome original como caminho. Na substituição, remover o objeto anterior somente depois de persistir o novo; em falha de persistência, remover o objeto recém-enviado. Depois da primeira assinatura, a substituição retorna `409`.
+Validar MIME e assinatura `%PDF-` dos bytes; a extensão ou o MIME declarado pelo cliente não bastam. O bucket Supabase é privado. Persistir somente chave opaca e metadados; não usar o nome original como caminho. Na substituição, remover o objeto anterior somente depois de persistir o novo; em falha de persistência, remover o objeto recém-enviado. Antes das assinaturas, coordenação ou assistente autorizado podem enviar o arquivo. Depois de assinar, o último perfil que assinou pode enviar o PDF assinado desse perfil, substituindo o arquivo anterior. A ordem de assinatura continua obrigatória: coordenação primeiro e assistente autor depois. Um perfil não pode substituir o arquivo depois que o outro perfil tiver assinado.
 
 Configure `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` somente no ambiente do backend; as duas variáveis devem ser definidas juntas. `SUPABASE_STORAGE_BUCKET` é opcional e assume `paee-documentos`. Crie o bucket como privado no projeto Supabase de desenvolvimento e limite-o a 10 MiB e `application/pdf`. Não exponha a chave de serviço ao frontend nem crie URLs públicas/assinadas para esses arquivos. Sem a configuração do Storage, upload e download retornam `503`.
 
-**Erros:** `400` arquivo inválido; `401`; `403`; `404`; `409` formulário assinado/aprovado; `413` arquivo acima de 10 MiB; `503` Storage não configurado ou indisponível.
+**Erros:** `400` arquivo inválido; `401`; `403`; `404`; `409` formulário aprovado ou perfil não é o último a assinar; `413` arquivo acima de 10 MiB; `503` Storage não configurado ou indisponível.
 
 ## `GET /api/v1/formularios/:id/anexos/:anexoId`
 
@@ -152,6 +152,6 @@ Configure `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` somente no ambiente do ba
 - A primeira seção válida define o autor; uma seção salva é suficiente para iniciar assinatura.
 - Coordenação assina primeiro; somente o assistente autor designado pode assinar depois.
 - Assinatura/aprovação atualizam formulário e solicitação sem estado parcial; repetir aprovação é idempotente.
-- Edição e substituição após a primeira assinatura resultam em `409`.
+- Edição de seções após assinatura resulta em `409`; o envio de PDF é opcional e só o último perfil que assinou pode substituir o arquivo durante o fluxo de assinaturas.
 - Upload valida conteúdo PDF real, limite de 10 MiB e mantém somente um anexo privado.
 - Download revalida autorização e não revela chave/caminho/URL pública.

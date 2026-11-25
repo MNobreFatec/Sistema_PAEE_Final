@@ -70,9 +70,39 @@ Solicitação e formulário inicial em `RASCUNHO` são criados na mesma transaç
 ## `GET /api/v1/solicitacoes/:id`
 
 **Acesso:** aluno proprietário ou coordenação.
-**Resposta `200`:** solicitação e dados relacionados permitidos pelo perfil, incluindo o ID público do formulário.
+**Resposta `200`:** solicitação e dados relacionados permitidos pelo perfil, incluindo o ID público do formulário e `documentos_editaveis`.
 
 **Erros:** `401`; `404` se inexistente ou pertencente a outro aluno; `403` se o perfil não tiver acesso à operação.
+
+## Documentos da solicitação
+
+Os documentos são opcionais. Durante a coleta, o aluno pode anexar PDFs à própria solicitação. Cada requisição aceita até 10 arquivos, de no máximo 10 MiB cada; o backend verifica o conteúdo PDF e armazena os objetos em bucket privado.
+
+`documentos_editaveis` é verdadeiro enquanto a coleta não foi encerrada. A entrada em `EM_PREENCHIMENTO` encerra a coleta de forma permanente, inclusive se a solicitação voltar a `EM_ANALISE`.
+
+### `POST /api/v1/solicitacoes/:id/anexos`
+
+**Acesso:** aluno proprietário.
+**Content-Type:** `multipart/form-data`, campo `arquivos` repetido para cada PDF.
+**Resposta `201`:** metadados públicos dos arquivos salvos. O caminho interno do Storage não é exposto.
+
+**Erros:** `400` arquivo inválido, não-PDF ou acima do limite; `401`; `403`; `404` solicitação fora do escopo; `409 COLETA_DOCUMENTAL_ENCERRADA`; `413` requisição acima do limite HTTP; `503` Storage indisponível.
+
+### `GET /api/v1/solicitacoes/:id/anexos`
+
+**Acesso:** aluno proprietário ou coordenação.
+**Resposta `200`:** metadados dos documentos anexados.
+
+### `GET /api/v1/solicitacoes/:id/anexos/:anexoId`
+
+**Acesso:** aluno proprietário ou coordenação.
+**Resposta `200`:** conteúdo PDF privado com nome de download seguro.
+
+### `DELETE /api/v1/solicitacoes/:id/anexos/:anexoId`
+
+**Acesso:** aluno proprietário, somente durante a coleta.
+**Resposta `204`:** documento removido.
+**Erros:** `401`; `403`; `404`; `409 COLETA_DOCUMENTAL_ENCERRADA`; `503` Storage indisponível.
 
 ## `GET /api/v1/alunos/:alunoId/historico`
 
@@ -151,6 +181,15 @@ O criador é derivado da sessão e não aparece como campo gravável ou identifi
 
 **Erros:** `401`; `403`.
 
+### `PATCH /api/v1/designacoes/:id/encerrar`
+
+**Acesso:** coordenação.
+**Objetivo:** encerrar imediatamente uma designação atualmente vigente sem excluir seu registro histórico.
+
+**Resposta `200`:** dados públicos da designação atualizados, incluindo `encerrada_em` e `ativa: false`. O período originalmente registrado é preservado para consulta histórica; designações encerradas deixam de autorizar novos formulários, relatórios ou assinaturas do assistente.
+
+**Erros:** `401`; `403`; `404 DESIGNACAO_NAO_ENCONTRADA` para ID inválido; `409 DESIGNACAO_INATIVA` se a designação não estiver vigente ou já tiver sido encerrada.
+
 ## `GET /api/v1/alunos-designados`
 
 **Acesso:** assistente.
@@ -170,8 +209,9 @@ O criador é derivado da sessão e não aparece como campo gravável ou identifi
 - Transição inválida ou feita pelo perfil errado não altera dados.
 - A rota não define `AGUARDANDO_ASSINATURAS` nem `APROVADA`; a devolução de `AGUARDANDO_ASSINATURAS` para `EM_PREENCHIMENTO` invalida assinaturas e atualiza os recursos atomicamente.
 - Designação exige aluno/assistente ativos e recusa período invertido/sobreposto, incluindo sobreposição concorrente.
+- Coordenação pode encerrar uma designação vigente; a consulta histórica continua exibindo o vínculo e o assistente perde acesso às novas operações relacionadas ao aluno.
 - Assistente só recebe os alunos em designações ativas próprias.
 
-## Compatibilidade com o frontend legado
+## Compatibilidade com o frontend
 
-O frontend ainda chama `/api/solicitacoes` e `/api/designacoes` em `frontend/js/telas.ts`, além de `/api/solicitacoes` em `frontend/js/dashboard.ts`. Esta branch implementa os novos fluxos sob `/api/v1` e não migra nem remove essas chamadas legadas. A integração do frontend deve ser feita em uma etapa própria; até lá, não se deve tratar os dois contratos como fontes concorrentes nem afirmar que a interface já consome a API v1.
+O fluxo de chamados do frontend usa `/api/v1/solicitacoes`, que oferece somente a abertura de solicitações PAEE. A gestão de documentos usa os endpoints acima. Endpoints legados não documentados aqui permanecem sujeitos à compatibilidade existente.

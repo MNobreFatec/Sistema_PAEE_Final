@@ -10,11 +10,13 @@ Não usar credenciais reais ou dados institucionais neste ambiente.
 
 1. Confirmar que o projeto de desenvolvimento está vazio.
 2. Confirmar que a extensão ou função `gen_random_uuid()` está disponível.
-3. Revisar `001_initial_schema.sql`, `002_troca_senha_obrigatoria.sql` e compará-los
-   com `database/schema/data-model.md`.
-4. Executar `001_initial_schema.sql`, `002_troca_senha_obrigatoria.sql` e
-   `003_cursor_pagination_indexes.sql` pelo SQL Editor ou pelo mecanismo de
-   migrations escolhido pela equipe.
+3. Revisar as migrations numeradas e compará-las com
+   `database/schema/data-model.md`.
+4. Executar `001_initial_schema.sql`, `002_troca_senha_obrigatoria.sql`,
+   `003_cursor_pagination_indexes.sql`, `004_solicitacao_anexos.sql` e
+   `005_designacoes_encerramento.sql`, `006_relatorios_rascunho_envio.sql`,
+   nessa ordem, pelo SQL Editor ou pelo
+   mecanismo de migrations escolhido pela equipe.
 5. Conferir tabelas, foreign keys, índices, constraints, seeds, RLS e revogação
    das roles `anon` e `authenticated`.
 6. Registrar em qual projeto e em qual data a migration foi aplicada.
@@ -27,14 +29,19 @@ troca no primeiro acesso.
 
 ## Provisionamento do Storage privado
 
-A tabela de anexos usa `paee-documentos` como bucket padrão, mas migrations SQL
-não criam o bucket. No projeto Supabase de desenvolvimento, crie-o pelo painel
-de Storage com estas opções:
+Os anexos de formulários e solicitações usam `paee-documentos` como bucket
+padrão, mas migrations SQL não criam o bucket. No projeto Supabase de
+desenvolvimento, crie-o pelo painel de Storage com estas opções:
 
 - nome igual a `SUPABASE_STORAGE_BUCKET` (padrão: `paee-documentos`);
 - visibilidade privada, sem acesso público;
 - tamanho máximo de arquivo de 10 MiB;
 - tipo MIME permitido `application/pdf`.
+
+Os documentos de uma solicitação são opcionais durante a coleta. São aceitos
+até 10 PDFs por requisição, com limite de 10 MiB por arquivo. A coleta termina
+quando a solicitação entra em `EM_PREENCHIMENTO`; esse bloqueio permanece mesmo
+se o status voltar para `EM_ANALISE`.
 
 Configure `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` no ambiente do backend,
 sempre juntas. A chave de serviço concede privilégios elevados e nunca pode
@@ -50,9 +57,13 @@ público como procedimento de recuperação.
 ## Próximas alterações
 
 - Não editar uma migration já aplicada em ambiente compartilhado.
-- Ambientes que já aplicaram `001_initial_schema.sql` e
-  `002_troca_senha_obrigatoria.sql` devem aplicar somente
-  `003_cursor_pagination_indexes.sql`; não reaplicar migrations anteriores.
+- Ambientes que já aplicaram as migrations `001` a `003` devem aplicar somente
+  `004_solicitacao_anexos.sql` e `005_designacoes_encerramento.sql`; não
+  reaplicar migrations anteriores.
+- Ambientes que já aplicaram as migrations `001` a `004` devem aplicar somente
+  `005_designacoes_encerramento.sql`.
+- Ambientes que já aplicaram as migrations `001` a `005` devem aplicar somente
+  `006_relatorios_rascunho_envio.sql`.
 - Criar um novo arquivo numerado para cada alteração posterior.
 - Alterações manuais no painel devem virar migration revisada no repositório.
 - Testar toda alteração em banco descartável antes de aplicar em ambiente compartilhado.
@@ -120,8 +131,12 @@ Antes da primeira aplicação real no ambiente isolado:
 
 1. Confirme o nome do projeto Supabase.
 2. Confirme que o banco está vazio e separado de dados reais.
-3. Aplique `001_initial_schema.sql`, `002_troca_senha_obrigatoria.sql` e
-   `003_cursor_pagination_indexes.sql`, nessa ordem.
+3. Aplique as migrations de `001` a `006` em ordem. Se as migrations `001` a
+   `003` já foram aplicadas, aplique somente `004_solicitacao_anexos.sql` e
+   `005_designacoes_encerramento.sql` e `006_relatorios_rascunho_envio.sql`.
+   Se `001` a `004` já foram aplicadas, aplique somente `005_designacoes_encerramento.sql`
+   e `006_relatorios_rascunho_envio.sql`. Se `001` a `005` já foram aplicadas,
+   aplique somente `006_relatorios_rascunho_envio.sql`.
 4. Confira tabelas, colunas, tipos, FKs, índices, constraints, seeds, RLS e
    revogações das roles `anon` e `authenticated`.
 5. Execute o teste integrado com a variável opt-in.
@@ -130,8 +145,7 @@ Antes da primeira aplicação real no ambiente isolado:
 
 ### Evidência desta entrega
 
-Esta entrega inclui o teste opt-in, mas não comprova conexão real nem aplicação
-da migration. O estado atual foi validado com build e testes unitários sem
-credenciais. Conexão real, aplicação da migration e inspeção do schema continuam
-pendentes até serem executados manualmente em um projeto Supabase de
-desenvolvimento isolado.
+O teste opt-in não comprova conexão real nem aplicação de migrations. Aplique
+`004_solicitacao_anexos.sql` somente em um projeto Supabase de desenvolvimento
+isolado e confirme a presença de `documentacao_encerrada_em` e
+`anexos_solicitacao` antes de executar a integração.

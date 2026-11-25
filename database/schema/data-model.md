@@ -22,11 +22,12 @@
 | `usuarios` | Conta, senha, nome, telefone, perfil, estado ativo e exigência de troca da senha inicial. | BIGINT identity | Tipo, criador opcional e registros de perfil. |
 | `alunos` | Matrícula, curso, período e categoria. | BIGINT identity | Usuário um-a-um e solicitações/designações. |
 | `aspectos_avaliacao` | Dois aspectos por categoria. | BIGINT identity | Avaliações de relatório. |
-| `solicitacoes` | Chamado, motivo, autoria, categoria snapshot e estado. | BIGINT identity | Aluno, criador e um formulário. |
-| `designacoes` | Assistente designado ao aluno por período. | BIGINT identity | Aluno, assistente e criador. |
+| `solicitacoes` | Solicitação PAEE, motivo, autoria, categoria snapshot, estado e encerramento da coleta documental. | BIGINT identity | Aluno, criador, formulário e anexos da solicitação. |
+| `anexos_solicitacao` | Metadados de PDFs privados enviados durante a coleta documental. | BIGINT identity | Solicitação e remetente. |
+| `designacoes` | Assistente designado ao aluno por período, com encerramento antecipado preservado. | BIGINT identity | Aluno, assistente e criador. |
 | `formularios` | Plano associado à solicitação. | BIGINT identity | Solicitação, autor, aprovador, seções, assinaturas e anexo. |
 | `formulario_secoes` | Conteúdo nomeado editável. | BIGINT identity | Formulário e último editor. |
-| `relatorios` | Acompanhamento, matéria, período e situação. | BIGINT identity | Aluno, assistente, designação e categoria. |
+| `relatorios` | Acompanhamento, matéria, período, situação e estado de envio como rascunho ou encaminhado. | BIGINT identity | Aluno, assistente, designação e categoria. |
 | `avaliacoes_relatorio` | Nota de 1 a 5 por aspecto. | BIGINT identity | Relatório e aspecto. |
 | `assinaturas_formulario` | Assinatura da coordenação ou assistente autor. | BIGINT identity | Formulário e usuário. |
 | `anexos_formulario` | Metadados de único PDF privado. | BIGINT identity | Formulário e remetente. |
@@ -40,6 +41,7 @@
 - Usuário criado por usuário: `criado_por ON DELETE SET NULL`.
 - Aluno/solicitação e aluno/designação: `RESTRICT`.
 - Solicitação/formulário: relação única em `id_solicitacao`, com `RESTRICT`.
+- Solicitação/anexos: `CASCADE`; usuário remetente dos anexos usa `RESTRICT`.
 - Formulário/seções, assinaturas e anexo: `CASCADE`.
 - Relatório/avaliações: avaliações usam `CASCADE`; aspectos usam `RESTRICT`.
 - Relatório/designação: `SET NULL`.
@@ -56,6 +58,9 @@
 - Assinatura é única por usuário no formulário; o rascunho revisado também usa
   unicidade por formulário/papel.
 - Um formulário tem no máximo um anexo.
+- Documentos de solicitação são opcionais e não podem ser alterados após o início do preenchimento.
+- Relatórios existentes são considerados enviados; novos relatórios começam como rascunhos do tipo `Acompanhamento`.
+- Designação encerrada mantém o registro e deixa de autorizar operações subsequentes do assistente.
 - Data final da designação não pode anteceder a data inicial.
 - Sobreposição por aluno é rejeitada pelo backend; exclusão PostgreSQL fica para
   validação posterior de concorrência.

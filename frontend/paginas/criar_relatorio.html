@@ -57,7 +57,6 @@
       </span>
       Dashboard
      </a>
-     <a href="solicitacao_paee.html"><span class="symbol">＋</span>Solicitação PAEE</a>
      <a href="historico.html"><span class="symbol">◷</span>Histórico</a>
      <a href="designacao_assistente.html"><span class="symbol">♙</span>Designações</a>
      <a href="assinaturas.html"><span class="symbol">✓</span>Assinaturas</a>
@@ -83,10 +82,12 @@
     </div>
     <section class="panel panel--wide">
      <h3>
-      Novo relat&oacute;rio
+      <span id="novoRelatorioTitulo">
+      Novo relat&oacute;rio de acompanhamento
+      </span>
      </h3>
-     <p class="muted">
-      Preencha os dados obrigatórios e envie para salvar o relatório no sistema. Os registros enviados aparecem na tabela abaixo.
+     <p id="relatorioInstrucao" class="muted">
+      Salve o relatório como rascunho, edite enquanto necessário e envie à coordenação quando estiver pronto. Após o envio, o conteúdo fica bloqueado.
      </p>
      <form id="relatorioForm" data-role-only="ASSISTENTE">
       <div class="form-grid">
@@ -107,20 +108,8 @@
          Tipo de relat&oacute;rio
         </label>
         <select id="tipo" required>
-         <option value="">
-          Selecione o tipo
-         </option>
-         <option value="Atendimentos">
-          Atendimentos
-         </option>
-         <option value="Chamados">
-          Chamados
-         </option>
-         <option value="Acompanhamento">
+         <option value="Acompanhamento" selected>
           Acompanhamento
-         </option>
-         <option value="Geral">
-          Geral
          </option>
         </select>
        </div>
@@ -169,7 +158,7 @@
       </div>
       <p class="actions">
        <button class="btn" type="submit">
-        Enviar e salvar relatório
+        Salvar rascunho
        </button>
        <button class="btn secondary" type="reset">
         Limpar campos
@@ -178,7 +167,7 @@
       <p class="message" role="status" aria-live="polite"></p>
      </form>
     </section>
-    <section class="panel"><div class="top"><h3>Relatórios salvos</h3><button class="btn secondary" id="exportarRelatorios" type="button">Exportar CSV</button></div><div id="relatoriosResultado" class="table-wrap">Carregando relatórios...</div></section>
+    <section class="panel"><div class="top"><h3 id="relatoriosListaTitulo">Relatórios salvos</h3><button class="btn secondary" id="exportarRelatorios" type="button">Exportar CSV</button></div><div id="relatoriosResultado" class="table-wrap">Carregando relatórios...</div></section>
     <section class="panel" id="detalhesRelatorio" hidden aria-live="polite"><div class="top"><h3>Detalhes do relatório</h3><div class="actions"><button class="btn secondary" id="imprimirRelatorio" type="button">Imprimir / salvar PDF</button><button class="btn secondary" id="fecharDetalhesRelatorio" type="button">Fechar detalhes</button></div></div><div id="detalhesRelatorioConteudo"></div></section>
    </div>
   </div>
