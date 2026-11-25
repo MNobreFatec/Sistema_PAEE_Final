@@ -12,8 +12,9 @@ Não usar credenciais reais ou dados institucionais neste ambiente.
 2. Confirmar que a extensão ou função `gen_random_uuid()` está disponível.
 3. Revisar `001_initial_schema.sql`, `002_troca_senha_obrigatoria.sql` e compará-los
    com `database/schema/data-model.md`.
-4. Executar `001_initial_schema.sql` e depois `002_troca_senha_obrigatoria.sql`
-   pelo SQL Editor ou pelo mecanismo de migrations escolhido pela equipe.
+4. Executar `001_initial_schema.sql`, `002_troca_senha_obrigatoria.sql` e
+   `003_cursor_pagination_indexes.sql` pelo SQL Editor ou pelo mecanismo de
+   migrations escolhido pela equipe.
 5. Conferir tabelas, foreign keys, índices, constraints, seeds, RLS e revogação
    das roles `anon` e `authenticated`.
 6. Registrar em qual projeto e em qual data a migration foi aplicada.
@@ -49,6 +50,9 @@ público como procedimento de recuperação.
 ## Próximas alterações
 
 - Não editar uma migration já aplicada em ambiente compartilhado.
+- Ambientes que já aplicaram `001_initial_schema.sql` e
+  `002_troca_senha_obrigatoria.sql` devem aplicar somente
+  `003_cursor_pagination_indexes.sql`; não reaplicar migrations anteriores.
 - Criar um novo arquivo numerado para cada alteração posterior.
 - Alterações manuais no painel devem virar migration revisada no repositório.
 - Testar toda alteração em banco descartável antes de aplicar em ambiente compartilhado.
@@ -97,21 +101,27 @@ No PowerShell:
 ```powershell
 $env:RUN_DATABASE_INTEGRATION_TESTS = "1"
 $env:DATABASE_URL = "<DATABASE_URL_DO_SUPABASE_DE_DESENVOLVIMENTO>"
+$env:AUTH_JWT_SECRET = "<SEGREDO_SINTETICO_COM_32_OU_MAIS_CARACTERES>"
 npm test
 Remove-Item Env:RUN_DATABASE_INTEGRATION_TESTS
 Remove-Item Env:DATABASE_URL
+Remove-Item Env:AUTH_JWT_SECRET
 ```
 
-O teste executa somente `SELECT 1 AS result`, fecha o pool no `finally` e não
-cria nem altera dados. Não use URL, senha ou token de produção. Não registre o
-valor de `DATABASE_URL` em commits, logs ou evidências.
+O teste integrado cria usuários, designações, relatórios e feedbacks sintéticos
+com identificadores aleatórios, executa as verificações e tenta remover esses
+registros no `finally`. Ele altera dados temporariamente e deve apontar somente
+para um banco de desenvolvimento isolado, nunca para produção ou um ambiente
+compartilhado. Uma interrupção abrupta ou falha durante a limpeza pode deixar
+fixtures; confira o banco antes de repetir o teste. Não use credenciais reais em
+comandos registrados, commits, logs ou evidências.
 
 Antes da primeira aplicação real no ambiente isolado:
 
 1. Confirme o nome do projeto Supabase.
 2. Confirme que o banco está vazio e separado de dados reais.
-3. Aplique `001_initial_schema.sql` e, em seguida,
-   `002_troca_senha_obrigatoria.sql`.
+3. Aplique `001_initial_schema.sql`, `002_troca_senha_obrigatoria.sql` e
+   `003_cursor_pagination_indexes.sql`, nessa ordem.
 4. Confira tabelas, colunas, tipos, FKs, índices, constraints, seeds, RLS e
    revogações das roles `anon` e `authenticated`.
 5. Execute o teste integrado com a variável opt-in.

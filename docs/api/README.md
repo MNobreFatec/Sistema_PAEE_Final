@@ -11,7 +11,7 @@ Este diretório define o contrato público da API que substituirá gradualmente 
 - Entrada inválida: `400`; autenticação ausente/inválida/expirada: `401`; perfil sem acesso à operação: `403`; recurso inexistente ou ocultado por escopo: `404`; conflito de estado/regra: `409`; arquivo acima de 10 MiB: `413`; serviço ou banco temporariamente indisponível: `503`; falha inesperada: `500`.
 - IDs públicos são UUIDv4 aleatórios com prefixo de recurso (`usr_`, `alu_`, `sol_`, `frm_`, `des_`, `rel_`, `fee_`, `ane_`, `asi_`, `aud_`); exemplos podem abreviar o valor. Eles nunca expõem nem exigem a chave interna do banco. Matrícula é dado de negócio, não mecanismo de autorização nem chave pública de recurso.
 - O schema mantém as chaves primárias `BIGINT` e suas foreign keys atuais. Para cada recurso exposto pela API, o schema Supabase armazena também um UUID público único e estável; o backend resolve esse UUID para a chave interna. UUIDs não substituem nem alteram as relações internas existentes.
-- Listagens mantêm o comportamento atual de retornar todos os itens autorizados; não há paginação nesta versão do contrato.
+- As listagens de relatórios e feedback usam paginação por cursor, com limite padrão de 50 itens e máximo de 100 por página. Os demais contratos de listagem permanecem sem paginação até serem atualizados.
 - Cada operação documenta acesso, payload, validação, sucesso, erros e efeitos.
 
 ## Contratos

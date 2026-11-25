@@ -7,6 +7,9 @@ import type { AuthService } from "./services/auth.service.js";
 import type { SolicitacaoService } from "./services/solicitacao.service.js";
 import type { FormularioServicePort } from "./services/formulario.service.js";
 import type { AnexoServicePort } from "./services/anexo.service.js";
+import type { RelatorioServicePort } from "./services/relatorio.service.js";
+import type { EstatisticaServicePort } from "./services/estatistica.service.js";
+import type { FeedbackServicePort } from "./services/feedback.service.js";
 import type { UsuarioService } from "./services/usuario.service.js";
 import { createRoutes } from "./routes/index.js";
 
@@ -30,6 +33,9 @@ export interface AppDependencies {
   designacoes: DesignacaoServicePort;
   formularios: FormularioServicePort;
   anexos: AnexoServicePort;
+  relatorios: RelatorioServicePort;
+  estatisticas: EstatisticaServicePort;
+  feedbacks: FeedbackServicePort;
 }
 
 export function createApp(dependencies: AppDependencies) {
@@ -45,6 +51,9 @@ export function createApp(dependencies: AppDependencies) {
       dependencies.designacoes,
       dependencies.formularios,
       dependencies.anexos,
+      dependencies.relatorios,
+      dependencies.estatisticas,
+      dependencies.feedbacks,
     ),
   );
   app.use(notFound);

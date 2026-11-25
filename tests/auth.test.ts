@@ -177,6 +177,30 @@ async function startApp(auth: AuthService): Promise<{
         throw new Error("Download de anexo não esperado neste teste.");
       },
     },
+    relatorios: {
+      async criar() {
+        throw new Error("Criação de relatório não esperada neste teste.");
+      },
+      async listar() {
+        return { items: [], nextCursor: null };
+      },
+    },
+    estatisticas: {
+      async consultarGeral() {
+        throw new Error("Consulta de estatísticas não esperada neste teste.");
+      },
+      async consultarAluno() {
+        throw new Error("Consulta de estatísticas não esperada neste teste.");
+      },
+    },
+    feedbacks: {
+      async enviar() {
+        throw new Error("Envio de feedback não esperado neste teste.");
+      },
+      async listar() {
+        throw new Error("Consulta de feedback não esperada neste teste.");
+      },
+    },
   }).listen(0);
   await once(server, "listening");
 

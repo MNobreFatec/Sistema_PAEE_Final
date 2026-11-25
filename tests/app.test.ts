@@ -8,6 +8,11 @@ import type { FormularioServicePort } from "../src/services/formulario.service.j
 import { secaoFormularioSchema } from "../src/schemas/formulario.schema.js";
 import type { DesignacaoServicePort } from "../src/services/designacao.service.js";
 import type { SolicitacaoService } from "../src/services/solicitacao.service.js";
+import type { RelatorioServicePort } from "../src/services/relatorio.service.js";
+import type { Relatorio } from "../src/models/Relatorio.js";
+import type { EstatisticaServicePort } from "../src/services/estatistica.service.js";
+import type { Feedback, FeedbackAdministrativo } from "../src/models/Feedback.js";
+import type { FeedbackServicePort } from "../src/services/feedback.service.js";
 
 let server: Server;
 let baseUrl: string;
@@ -44,6 +49,20 @@ let anexoUploadCalls = 0;
 let anexoUploadActorId: string | undefined;
 let anexoDownloadCalls = 0;
 let anexoDownloadActorId: string | undefined;
+let relatorioCreateCalls = 0;
+let relatorioCreateActorId: string | undefined;
+let relatorioListCalls = 0;
+let relatorioListActorId: string | undefined;
+let relatorioListQuery: unknown;
+let estatisticaGeralCalls = 0;
+let estatisticaGeralActorId: string | undefined;
+let estatisticaGeralMateria: unknown;
+let estatisticaAlunoCalls = 0;
+let estatisticaAlunoActorId: string | undefined;
+let estatisticaAlunoId: string | undefined;
+let feedbackSendCalls = 0;
+let feedbackSendActorId: string | undefined;
+let feedbackListCalls = 0;
 
 const alunoId = "usr_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const coordenadorId = "usr_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -240,6 +259,127 @@ const anexos: AnexoServicePort = {
   },
 };
 
+const relatorioFixture: Relatorio = {
+  id: "rel_11111111-1111-4111-8111-111111111111",
+  alunoId: designacaoAlunoId,
+  assistenteAutorId: assistenteId,
+  designacaoId: "des_11111111-1111-4111-8111-111111111111",
+  categoriaIdSnapshot: "10",
+  categoriaFuncional: "AUTISMO",
+  dataRelatorio: "2026-11-23",
+  dataInicio: "2026-11-01",
+  dataFim: "2026-11-23",
+  materia: "Matemática",
+  titulo: "Relatório mensal",
+  tipo: "Acompanhamento",
+  descricao: "Acompanhamento do período.",
+  observacao: "",
+  camposEspecificos: {},
+  situacao: "Em andamento",
+  criadoEm: "2026-11-23T12:00:00.000Z",
+  avaliacoes: [
+    {
+      aspectoCodigo: "integracao_ambiente",
+      aspectoNome: "Integração ao ambiente",
+      nota: 4,
+      comentario: "",
+    },
+    {
+      aspectoCodigo: "socializacao",
+      aspectoNome: "Socialização",
+      nota: 5,
+      comentario: "Progresso.",
+    },
+  ],
+};
+
+const relatorios: RelatorioServicePort = {
+  async criar(ator) {
+    relatorioCreateCalls += 1;
+    relatorioCreateActorId = ator.id;
+    return relatorioFixture;
+  },
+  async listar(ator, query) {
+    relatorioListCalls += 1;
+    relatorioListActorId = ator.id;
+    relatorioListQuery = query;
+    return { items: [], nextCursor: null };
+  },
+};
+
+const estatisticas: EstatisticaServicePort = {
+  async consultarGeral(ator, filtros) {
+    estatisticaGeralCalls += 1;
+    estatisticaGeralActorId = ator.id;
+    estatisticaGeralMateria =
+      typeof filtros === "object" && filtros !== null
+        ? Reflect.get(filtros, "materia")
+        : undefined;
+    return {
+      materias: ["Matemática"],
+      estatisticasMensais: [
+        {
+          mes: "2026-11",
+          quantidadeRelatorios: 1,
+          media: 4.5,
+          mediasAspectos: { integracao_ambiente: 4, socializacao: 5 },
+        },
+      ],
+    };
+  },
+  async consultarAluno(ator, requestedAlunoId, _filtros) {
+    estatisticaAlunoCalls += 1;
+    estatisticaAlunoActorId = ator.id;
+    estatisticaAlunoId = requestedAlunoId;
+    return {
+      aluno: {
+        id: designacaoAlunoId,
+        matricula: "PAEE-017",
+        nome: "Aluno de teste",
+        categoriaFuncional: "AUTISMO",
+      },
+      materias: ["Matemática"],
+      aspectos: [
+        { codigo: "integracao_ambiente", nome: "Integração ao ambiente" },
+      ],
+      estatisticasMensais: [],
+    };
+  },
+};
+
+const feedbackFixture: Feedback = {
+  id: "fee_11111111-1111-4111-8111-111111111111",
+  usuarioId: alunoId,
+  nomeSnapshot: "Aluno de teste",
+  emailSnapshot: "aluno@exemplo.edu.br",
+  assunto: "Usabilidade do sistema",
+  avaliacao: 5,
+  comentario: "O fluxo ficou fácil de acompanhar.",
+  criadoEm: "2026-11-23T12:00:00.000Z",
+};
+
+const feedbackAdminFixture: FeedbackAdministrativo = {
+  id: feedbackFixture.id,
+  nomeSnapshot: feedbackFixture.nomeSnapshot,
+  emailSnapshot: feedbackFixture.emailSnapshot,
+  assunto: feedbackFixture.assunto,
+  avaliacao: feedbackFixture.avaliacao,
+  comentario: feedbackFixture.comentario,
+  criadoEm: feedbackFixture.criadoEm,
+};
+
+const feedbacks: FeedbackServicePort = {
+  async enviar(ator) {
+    feedbackSendCalls += 1;
+    feedbackSendActorId = ator.id;
+    return { ...feedbackFixture, usuarioId: ator.id };
+  },
+  async listar(_ator, _query) {
+    feedbackListCalls += 1;
+    return { items: [feedbackAdminFixture], nextCursor: null };
+  },
+};
+
 before(async () => {
   const database = {
     async query() {
@@ -271,6 +411,13 @@ before(async () => {
         return {
           id: assistenteId,
           perfil: "ASSISTENTE" as const,
+          trocaSenhaObrigatoria: false,
+        };
+      }
+      if (token === "professor-token") {
+        return {
+          id: assistenteId,
+          perfil: "PROFESSOR" as const,
           trocaSenhaObrigatoria: false,
         };
       }
@@ -316,6 +463,9 @@ before(async () => {
     designacoes,
     formularios,
     anexos,
+    relatorios,
+    estatisticas,
+    feedbacks,
   }).listen(0);
   await once(server, "listening");
 
@@ -372,6 +522,194 @@ test("GET /usuarios/me usa a identidade autenticada, não um ID da query", async
   assert.equal(response.status, 200);
   assert.equal(body.id, alunoId);
   assert.equal(meRequestedId, alunoId);
+});
+
+test("relatórios exigem assistente e usam a identidade autenticada", async () => {
+  const anonymous = await fetch(`${baseUrl}/api/v1/relatorios`);
+  assert.equal(anonymous.status, 401);
+
+  const forbidden = await fetch(`${baseUrl}/api/v1/relatorios`, {
+    headers: { Authorization: "Bearer coordenador-token" },
+  });
+  assert.equal(forbidden.status, 403);
+  assert.equal(relatorioListCalls, 0);
+
+  const listed = await fetch(`${baseUrl}/api/v1/relatorios?assistente_id=${alunoId}&limit=2`, {
+    headers: { Authorization: "Bearer assistente-token" },
+  });
+  assert.equal(listed.status, 200);
+  assert.deepEqual(await listed.json(), { items: [], next_cursor: null });
+  assert.equal(relatorioListCalls, 1);
+  assert.equal(relatorioListActorId, assistenteId);
+  assert.equal(Reflect.get(relatorioListQuery as object, "limit"), "2");
+
+  const created = await fetch(`${baseUrl}/api/v1/relatorios`, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer assistente-token",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ aluno_id: designacaoAlunoId }),
+  });
+  assert.equal(created.status, 201);
+  const result = await created.json();
+  assert.equal(result.id, relatorioFixture.id);
+  assert.equal(result.assistente_autor_id, assistenteId);
+  assert.equal(result.categoria_funcional, "AUTISMO");
+  assert.deepEqual(result.avaliacoes, {
+    integracao_ambiente: { nota: 4, comentario: "" },
+    socializacao: { nota: 5, comentario: "Progresso." },
+  });
+  assert.equal("categoriaIdSnapshot" in result, false);
+  assert.equal("campos_especificos" in result, false);
+  assert.equal(relatorioCreateCalls, 1);
+  assert.equal(relatorioCreateActorId, assistenteId);
+});
+
+test("estatísticas exigem coordenação e encaminham filtros e IDs públicos", async () => {
+  const anonymous = await fetch(
+    `${baseUrl}/api/v1/relatorios/estatisticas`,
+  );
+  assert.equal(anonymous.status, 401);
+
+  const forbidden = await fetch(
+    `${baseUrl}/api/v1/relatorios/estatisticas`,
+    { headers: { Authorization: "Bearer assistente-token" } },
+  );
+  assert.equal(forbidden.status, 403);
+  assert.equal(estatisticaGeralCalls, 0);
+
+  const general = await fetch(
+    `${baseUrl}/api/v1/relatorios/estatisticas?materia=Matem%C3%A1tica`,
+    { headers: { Authorization: "Bearer coordenador-token" } },
+  );
+  assert.equal(general.status, 200);
+  assert.deepEqual(await general.json(), {
+    materias: ["Matemática"],
+    estatisticas_mensais: [
+      {
+        mes: "2026-11",
+        quantidade_relatorios: 1,
+        media: 4.5,
+        medias_aspectos: { integracao_ambiente: 4, socializacao: 5 },
+      },
+    ],
+  });
+  assert.equal(estatisticaGeralCalls, 1);
+  assert.equal(estatisticaGeralActorId, coordenadorId);
+  assert.equal(estatisticaGeralMateria, "Matemática");
+
+  const student = await fetch(
+    `${baseUrl}/api/v1/alunos/${designacaoAlunoId}/estatisticas`,
+    { headers: { Authorization: "Bearer coordenador-token" } },
+  );
+  assert.equal(student.status, 200);
+  assert.deepEqual(await student.json(), {
+    aluno: {
+      id: designacaoAlunoId,
+      matricula: "PAEE-017",
+      nome: "Aluno de teste",
+      categoria_funcional: "AUTISMO",
+    },
+    materias: ["Matemática"],
+    aspectos: [
+      { codigo: "integracao_ambiente", nome: "Integração ao ambiente" },
+    ],
+    estatisticas_mensais: [],
+  });
+  assert.equal(estatisticaAlunoCalls, 1);
+  assert.equal(estatisticaAlunoActorId, coordenadorId);
+  assert.equal(estatisticaAlunoId, designacaoAlunoId);
+});
+
+test("feedback deriva autoria da sessão e restringe leitura à coordenação", async () => {
+  const anonymousSubmission = await fetch(`${baseUrl}/api/v1/feedback`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      assunto: "Usabilidade do sistema",
+      avaliacao: 5,
+      comentario: "O fluxo ficou fácil de acompanhar.",
+    }),
+  });
+  assert.equal(anonymousSubmission.status, 401);
+
+  const coordinatorSubmission = await fetch(`${baseUrl}/api/v1/feedback`, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer coordenador-token",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      assunto: "Usabilidade do sistema",
+      avaliacao: 5,
+      comentario: "O fluxo ficou fácil de acompanhar.",
+    }),
+  });
+  assert.equal(coordinatorSubmission.status, 403);
+
+  for (const token of ["assistente-token", "professor-token"]) {
+    const submission = await fetch(`${baseUrl}/api/v1/feedback`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        assunto: "Usabilidade do sistema",
+        avaliacao: 5,
+        comentario: "O fluxo ficou fácil de acompanhar.",
+      }),
+    });
+    assert.equal(submission.status, 403);
+  }
+  assert.equal(feedbackSendCalls, 0);
+
+  const submitted = await fetch(`${baseUrl}/api/v1/feedback`, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer aluno-token",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      assunto: "Usabilidade do sistema",
+      avaliacao: 5,
+      comentario: "O fluxo ficou fácil de acompanhar.",
+    }),
+  });
+  assert.equal(submitted.status, 201);
+  assert.deepEqual(await submitted.json(), {
+    id: feedbackFixture.id,
+    assunto: "Usabilidade do sistema",
+    avaliacao: 5,
+    criado_em: "2026-11-23T12:00:00.000Z",
+  });
+  assert.equal(feedbackSendCalls, 1);
+  assert.equal(feedbackSendActorId, alunoId);
+
+  const forbiddenList = await fetch(`${baseUrl}/api/v1/feedback`, {
+    headers: { Authorization: "Bearer assistente-token" },
+  });
+  assert.equal(forbiddenList.status, 403);
+  assert.equal(feedbackListCalls, 0);
+
+  const listed = await fetch(`${baseUrl}/api/v1/feedback`, {
+    headers: { Authorization: "Bearer coordenador-token" },
+  });
+  assert.equal(listed.status, 200);
+  assert.deepEqual(await listed.json(), {
+    items: [{
+      id: feedbackFixture.id,
+      nome_snapshot: "Aluno de teste",
+      email_snapshot: "aluno@exemplo.edu.br",
+      assunto: "Usabilidade do sistema",
+      avaliacao: 5,
+      comentario: "O fluxo ficou fácil de acompanhar.",
+      criado_em: "2026-11-23T12:00:00.000Z",
+    }],
+    next_cursor: null,
+  });
+  assert.equal(feedbackListCalls, 1);
 });
 
 test("rotas administrativas exigem o perfil de coordenador", async () => {

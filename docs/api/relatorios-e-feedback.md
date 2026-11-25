@@ -58,8 +58,11 @@ Define criação/consulta de relatórios de acompanhamento, avaliações por asp
 **Acesso:** assistente autenticado; retorna somente relatórios criados por esse assistente.
 **Objetivo:** listar relatórios para consulta/exportação.
 
-**Parâmetros:** sem filtros ou paginação nesta versão. Sem registros, retorna lista vazia.
-**Erros:** `401`; `403`.
+**Parâmetros:** `limit` opcional (padrão `50`, máximo `100`) e `cursor` opaco opcional para solicitar a página seguinte. A ordenação é estável por data do relatório e ID público, ambos decrescentes.
+
+**Resposta `200`:** `{ "items": [...], "next_cursor": "..." }`. `next_cursor` é `null` quando não há outra página; `items` fica vazio quando não existem relatórios autorizados. A exportação CSV percorre as páginas até o fim.
+
+**Erros:** `400` limite/cursor inválido; `401`; `403`.
 
 ## Estatísticas
 
@@ -89,7 +92,7 @@ Define criação/consulta de relatórios de acompanhamento, avaliações por asp
 }
 ```
 
-O mês é agrupado pela `data_relatorio`. `quantidade_relatorios` conta relatórios distintos com ao menos uma nota válida. `media` é a média aritmética de todas as notas individuais do mês (cada nota tem o mesmo peso); `medias_aspectos` calcula a média de cada aspecto separadamente. Médias são arredondadas a duas casas. Mês sem nota válida não aparece; não retornar média zero inventada.
+O mês é agrupado pela `data_relatorio`. `quantidade_relatorios` conta todos os relatórios distintos do mês, inclusive os sem avaliações válidas, desde que haja ao menos uma nota válida no mês. `media` e `medias_aspectos` consideram somente notas válidas de aspectos compatíveis com a categoria snapshot do relatório; cada nota tem o mesmo peso. Médias são arredondadas a duas casas. Mês sem nota válida não aparece; não retornar média zero inventada.
 
 ### `GET /api/v1/alunos/:alunoId/estatisticas`
 
@@ -98,13 +101,43 @@ O mês é agrupado pela `data_relatorio`. `quantidade_relatorios` conta relatór
 
 Aceita o mesmo filtro opcional `materia`. A resposta contém resumo público do aluno, lista de matérias encontradas, aspectos da categoria snapshot e `estatisticas_mensais` calculadas pela mesma fórmula da consulta geral.
 
+```json
+{
+  "aluno": {
+    "id": "alu_123",
+    "matricula": "PAEE-017",
+    "nome": "Nome do aluno",
+    "categoria_funcional": "AUTISMO"
+  },
+  "materias": ["Matemática"],
+  "aspectos": [
+    {
+      "codigo": "integracao_ambiente",
+      "nome": "Integração ao ambiente"
+    }
+  ],
+  "estatisticas_mensais": [
+    {
+      "mes": "2026-01",
+      "quantidade_relatorios": 1,
+      "media": 4.5,
+      "medias_aspectos": {
+        "integracao_ambiente": 4.5
+      }
+    }
+  ]
+}
+```
+
+`materias` lista as matérias encontradas no histórico do aluno, independentemente do filtro aplicado às médias. `aspectos` lista os códigos e nomes snapshot presentes nas avaliações do histórico, sem duplicar códigos. Aluno sem relatórios retorna listas vazias e não expõe IDs internos.
+
 **Erros:** `400` filtro inválido; `401`; `403`; `404` aluno inexistente/oculto.
 
 ## Feedback
 
 ### `POST /api/v1/feedback`
 
-**Acesso:** aluno, assistente ou professor autenticado. Coordenação não envia feedback.
+**Acesso:** somente aluno autenticado. Assistente, professor e coordenação não podem enviar feedback.
 
 **Payload:**
 
@@ -121,13 +154,43 @@ Aceita o mesmo filtro opcional `materia`. A resposta contém resumo público do 
 **Resposta `201`:** DTO com ID opaco, assunto, avaliação e data de criação.
 **Erros:** `400` conteúdo inválido; `401`; `403` perfil não autorizado.
 
+```json
+{
+  "id": "fee_123",
+  "assunto": "Usabilidade do sistema",
+  "avaliacao": 5,
+  "criado_em": "2026-01-15T12:00:00.000Z"
+}
+```
+
 ### `GET /api/v1/feedback`
 
-**Acesso:** coordenação.
+**Acesso:** coordenação. Na interface, alunos acessam o formulário de envio; a coordenação acessa somente a listagem de feedbacks.
 **Objetivo:** consultar feedbacks recebidos.
 
-**Resposta `200`:** lista completa em ordem decrescente de criação, contendo assunto, avaliação, comentário e nome/e-mail snapshot do autor para gestão administrativa. Sem registros, retorna lista vazia; sem paginação nesta versão.
-**Erros:** `401`; `403`.
+**Parâmetros:** `limit` opcional (padrão `50`, máximo `100`) e `cursor` opaco opcional. A ordenação estável é por data de criação e ID público, ambos decrescentes.
+
+**Resposta `200`:** `{ "items": [...], "next_cursor": "..." }`. `next_cursor` é `null` quando não há outra página; `items` fica vazio quando não existem feedbacks.
+**Erros:** `400` limite/cursor inválido; `401`; `403`.
+
+```json
+{
+  "items": [
+    {
+      "id": "fee_123",
+      "nome_snapshot": "Nome do usuário",
+      "email_snapshot": "usuario@example.edu.br",
+      "assunto": "Usabilidade do sistema",
+      "avaliacao": 5,
+      "comentario": "O fluxo ficou fácil de acompanhar.",
+      "criado_em": "2026-01-15T12:00:00.000Z"
+    }
+  ],
+  "next_cursor": null
+}
+```
+
+Os IDs são públicos opacos; a resposta não contém o ID interno do usuário nem o ID interno do feedback.
 
 ## Cenários mínimos
 
