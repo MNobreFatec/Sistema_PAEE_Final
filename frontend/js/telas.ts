@@ -1,5 +1,20 @@
 import { ApiClientError, clearSession } from './api';
 import {
+  atualizarStatusSolicitacao,
+  criarDesignacao,
+  criarSolicitacao,
+  listarAlunos,
+  listarDesignacoes,
+  listarHistoricoAluno,
+  listarSolicitacoes,
+  listarUsuarios,
+  isStatusSolicitacao,
+  obterSolicitacao,
+} from './solicitacoes-api.js';
+import type {
+  StatusSolicitacao,
+} from './solicitacoes-api.js';
+import {
   getCurrentUser,
   logout as endSession,
   redirectToLogin,
@@ -18,17 +33,6 @@ interface PaeeUser {
   matricula?: string | null;
 }
 
-interface Solicitation {
-  id_solicitacao: number;
-  matricula?: string | null;
-  motivo: string;
-  status: string;
-  criado_em?: string | null;
-  atualizado_em?: string | null;
-  categoria_deficiencia?: string | null;
-  formulario?: { id_formulario?: number } | null;
-}
-
 interface Student {
   nome: string;
   matricula: string;
@@ -38,14 +42,6 @@ interface Student {
 
 interface DesignatedStudent extends Student {
   id: string;
-}
-
-interface Designation {
-  id_designacao: number;
-  matricula: string;
-  id_assistente: number;
-  data_inicio: string;
-  data_fim?: string | null;
 }
 
 interface Evaluation {
@@ -138,7 +134,7 @@ let reportsLoading = false;
 let cachedFeedback: FeedbackRow[] = [];
 let feedbackNextCursor: string | null = null;
 let feedbackLoading = false;
-const allowedTransitions: Record<string, string[]> = {
+const allowedTransitions: Record<StatusSolicitacao, StatusSolicitacao[]> = {
   ABERTA: ['EM_ANALISE', 'INDEFERIDA'],
   EM_ANALISE: ['EM_PREENCHIMENTO', 'INDEFERIDA'],
   EM_PREENCHIMENTO: ['AGUARDANDO_ASSINATURAS', 'EM_ANALISE'],
@@ -399,13 +395,10 @@ function setupRequestForm() {
     event.preventDefault();
     void once(form, async () => {
       try {
-        const data = await api<{ id_solicitacao: number; status: string }>('/api/solicitacoes', {
-          method: 'POST',
-          body: JSON.stringify({
-            motivo: getValue('motivo').trim(),
-          }),
+        const data = await criarSolicitacao({
+          motivo: getValue('motivo').trim(),
         });
-        formMessage(form, `Chamado #${data.id_solicitacao} criado. Status: ${statusLabel(data.status)}.`);
+        formMessage(form, `Solicitação ${data.id} criada. Status: ${statusLabel(data.status)}.`);
         form.reset();
         const matricula = getElement<HTMLInputElement>('matricula');
         if (currentUser?.matricula && matricula) matricula.value = currentUser.matricula;
@@ -419,18 +412,16 @@ function setupRequestForm() {
 function setupDesignations() {
   const form = getElement<HTMLFormElement>('designacaoForm');
   if (!form) return;
+  void loadDesignationOptions(form);
   form.addEventListener('submit', event => {
     event.preventDefault();
     void once(form, async () => {
       try {
-        await api('/api/designacoes', {
-          method: 'POST',
-          body: JSON.stringify({
-            matricula: getValue('matricula'),
-            id_assistente: Number(getValue('assistente') || getValue('id_assistente')),
-            data_inicio: getValue('inicio') || getValue('data_inicio'),
-            data_fim: getValue('fim') || getValue('data_fim') || null,
-          }),
+        await criarDesignacao({
+          aluno_id: getValue('alunoDesignacao'),
+          assistente_id: getValue('assistenteDesignacao'),
+          data_inicio: getValue('inicio'),
+          data_fim: getValue('fim') || null,
         });
         formMessage(form, 'Designação registrada.');
         form.reset();
@@ -439,15 +430,65 @@ function setupDesignations() {
     });
   });
 }
+
+async function loadDesignationOptions(form: HTMLFormElement) {
+  const studentSelect = getElement<HTMLSelectElement>('alunoDesignacao');
+  const assistantSelect = getElement<HTMLSelectElement>('assistenteDesignacao');
+  if (!studentSelect || !assistantSelect) return;
+
+  studentSelect.replaceChildren(new Option('Carregando alunos...', ''));
+  assistantSelect.replaceChildren(new Option('Carregando assistentes...', ''));
+  try {
+    const [students, users] = await Promise.all([listarAlunos(), listarUsuarios()]);
+    const activeStudents = students.filter(student => student.ativo);
+    const activeAssistants = users.filter(
+      user => user.perfil === 'ASSISTENTE' && user.ativo,
+    );
+
+    studentSelect.replaceChildren(new Option(
+      activeStudents.length ? 'Selecione um aluno' : 'Nenhum aluno ativo disponível',
+      '',
+    ));
+    activeStudents.forEach(student => {
+      studentSelect.add(new Option(
+        `${student.matricula} — ${student.nome}`,
+        student.id,
+      ));
+    });
+
+    assistantSelect.replaceChildren(new Option(
+      activeAssistants.length
+        ? 'Selecione um assistente'
+        : 'Nenhum assistente ativo disponível',
+      '',
+    ));
+    activeAssistants.forEach(assistant => {
+      assistantSelect.add(new Option(assistant.nome, assistant.id));
+    });
+  } catch (error) {
+    studentSelect.replaceChildren(new Option('Falha ao carregar alunos', ''));
+    assistantSelect.replaceChildren(new Option('Falha ao carregar assistentes', ''));
+    formMessage(form, errorMessage(error));
+  }
+}
+
 async function loadDesignations() {
   const out = getElement<HTMLElement>('designacoesResultado');
   if (!out) return;
+  out.textContent = 'Carregando designações...';
   try {
-    const rows = await api<Designation[]>('/api/designacoes');
+    const rows = await listarDesignacoes();
     out.innerHTML = rows.length
-      ? `<div class="table-wrap"><table><thead><tr><th>ID</th><th>Matrícula</th><th>Assistente</th><th>Início</th><th>Fim</th></tr></thead><tbody>${rows.map(row => `<tr><td>${row.id_designacao}</td><td>${esc(row.matricula)}</td><td>${esc(row.id_assistente)}</td><td>${esc(row.data_inicio)}</td><td>${esc(row.data_fim || 'Em andamento')}</td></tr>`).join('')}</tbody></table></div>`
+      ? `<div class="table-wrap"><table><thead><tr><th>ID</th><th>Aluno</th><th>Matrícula</th><th>Assistente</th><th>Início</th><th>Fim</th></tr></thead><tbody>${rows.map(row => `<tr><td>${esc(row.id)}</td><td>${esc(row.aluno_nome)}</td><td>${esc(row.matricula)}</td><td>${esc(row.assistente_nome)}</td><td>${civilDateText(row.data_inicio)}</td><td>${civilDateText(row.data_fim)}</td></tr>`).join('')}</tbody></table></div>`
       : '<p class="muted">Nenhuma designação registrada.</p>';
   } catch (error) { out.textContent = errorMessage(error); }
+}
+
+function civilDateText(value: string | null | undefined): string {
+  if (!value) return 'Em andamento';
+  return /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? `${value.slice(8, 10)}/${value.slice(5, 7)}/${value.slice(0, 4)}`
+    : value;
 }
 
 function renderCategoryFields() {
@@ -881,17 +922,43 @@ async function downloadAttachment(id: string): Promise<void> {
 }
 
 function setupHistory() {
+  const select = getElement<HTMLSelectElement>('alunoHistorico');
+  const out = getElement<HTMLElement>('historicoResultado');
+  if (select) {
+    select.replaceChildren(new Option('Carregando alunos...', ''));
+    void listarAlunos().then(students => {
+      select.replaceChildren(new Option(
+        students.length ? 'Selecione um aluno' : 'Nenhum aluno cadastrado',
+        '',
+      ));
+      students.forEach(student => {
+        select.add(new Option(
+          `${student.matricula} — ${student.nome}`,
+          student.id,
+        ));
+      });
+    }).catch(error => {
+      select.replaceChildren(new Option('Falha ao carregar alunos', ''));
+      if (out) out.textContent = errorMessage(error);
+    });
+  }
   getElement<HTMLButtonElement>('buscarHistorico')?.addEventListener('click', () => {
-    void loadHistory(getValue('matriculaHistorico'));
+    const alunoId = getValue('alunoHistorico');
+    if (!alunoId) {
+      if (out) out.textContent = 'Selecione um aluno para consultar o histórico.';
+      return;
+    }
+    void loadHistory(alunoId);
   });
 }
-async function loadHistory(matricula: string): Promise<void> {
+async function loadHistory(alunoId: string): Promise<void> {
   const out = getElement<HTMLElement>('historicoResultado');
   if (!out) return;
+  out.textContent = 'Carregando histórico...';
   try {
-    const rows = await api<Solicitation[]>(`/api/historico/${encodeURIComponent(matricula)}`);
+    const rows = await listarHistoricoAluno(alunoId);
     out.innerHTML = rows.length
-      ? `<div class="table-wrap"><table><thead><tr><th>ID</th><th>Motivo</th><th>Status</th><th>Criação</th><th>Atualização</th></tr></thead><tbody>${rows.map(row => `<tr><td>#${row.id_solicitacao}</td><td>${esc(row.motivo)}</td><td>${esc(statusLabel(row.status))}</td><td>${dateText(row.criado_em)}</td><td>${dateText(row.atualizado_em)}</td></tr>`).join('')}</tbody></table></div>`
+      ? `<div class="table-wrap"><table><thead><tr><th>ID</th><th>Motivo</th><th>Status</th><th>Criação</th><th>Atualização</th></tr></thead><tbody>${rows.map(row => `<tr><td>${esc(row.id)}</td><td>${esc(row.motivo)}</td><td>${esc(statusLabel(row.status))}</td><td>${dateText(row.criado_em)}</td><td>${dateText(row.atualizado_em)}</td></tr>`).join('')}</tbody></table></div>`
       : '<p class="muted">Nenhuma solicitação encontrada.</p>';
   } catch (error) { out.textContent = errorMessage(error); }
 }
@@ -908,8 +975,8 @@ function setupTickets() {
     const id = button.dataset.id;
     if (!panel || !out || !id) return;
     try {
-      const row = await api<Solicitation & { formulario?: { id_formulario: number } }>(`/api/solicitacoes/${id}`);
-      out.innerHTML = `<dl class="detail-list"><dt>Chamado</dt><dd>#${row.id_solicitacao}</dd><dt>Matrícula</dt><dd>${esc(row.matricula)}</dd><dt>Motivo</dt><dd>${esc(row.motivo)}</dd><dt>Status</dt><dd>${esc(statusLabel(row.status))}</dd><dt>Categoria</dt><dd>${esc(row.categoria_deficiencia || '—')}</dd><dt>Criado em</dt><dd>${dateText(row.criado_em)}</dd><dt>Formulário</dt><dd>${row.formulario?.id_formulario || '—'}</dd></dl>`;
+      const row = await obterSolicitacao(id);
+      out.innerHTML = `<dl class="detail-list"><dt>Solicitação</dt><dd>${esc(row.id)}</dd><dt>Aluno</dt><dd>${esc(row.aluno_nome)} (${esc(row.matricula)})</dd><dt>Motivo</dt><dd>${esc(row.motivo)}</dd><dt>Status</dt><dd>${esc(statusLabel(row.status))}</dd><dt>Categoria</dt><dd>${esc(row.categoria_funcional)}</dd><dt>Criado em</dt><dd>${dateText(row.criado_em)}</dd><dt>Formulário</dt><dd>${esc(row.formulario_id)}</dd></dl>`;
       panel.hidden = false;
     } catch (error) { out.textContent = errorMessage(error); panel.hidden = false; }
   });
@@ -919,16 +986,32 @@ function setupTickets() {
     if (!select || !select.value) return;
     const id = select.dataset.id;
     if (!id) return;
+    if (!isStatusSolicitacao(select.value)) {
+      select.value = '';
+      const message = getElement<HTMLElement>('statusMessageTickets');
+      if (message) message.textContent = 'O status selecionado não é válido.';
+      return;
+    }
+    select.disabled = true;
     try {
-      await api(`/api/solicitacoes/${id}/status`, {
-        method: 'PATCH', body: JSON.stringify({ status: select.value }),
-      });
+      await atualizarStatusSolicitacao(id, select.value);
+      const message = getElement<HTMLElement>('statusMessageTickets');
+      if (message) message.textContent = 'Status atualizado.';
       await loadTickets();
       await window.carregarResumoVisual?.();
     } catch (error) {
       const message = getElement<HTMLElement>('statusMessageTickets');
-      if (message) message.textContent = errorMessage(error);
-      await loadTickets();
+      if (error instanceof ApiClientError && error.status === 409) {
+        if (message) {
+          message.textContent = 'O status foi alterado por outra pessoa. A lista foi atualizada.';
+        }
+        await loadTickets();
+      } else {
+        if (message) message.textContent = errorMessage(error);
+        select.value = '';
+      }
+    } finally {
+      select.disabled = false;
     }
   });
   getElement<HTMLButtonElement>('fecharDetalhesChamado')?.addEventListener('click', () => {
@@ -948,15 +1031,16 @@ function filterTickets() {
 async function loadTickets() {
   const tbody = getElement<HTMLTableSectionElement>('ticketsBody');
   if (!tbody) return;
+  tbody.innerHTML = '<tr><td colspan="6">Carregando solicitações...</td></tr>';
   try {
-    const rows = await api<Solicitation[]>('/api/solicitacoes');
+    const rows = await listarSolicitacoes();
     const metrics = document.querySelectorAll('.cards .metric strong');
     const count = (status: string) => rows.filter(row => row.status === status).length;
     [rows.length, count('ABERTA'), rows.filter(row => ['EM_ANALISE', 'EM_PREENCHIMENTO', 'AGUARDANDO_ASSINATURAS', 'APROVADA'].includes(row.status)).length, count('CONCLUIDA')].forEach((value, index) => {
       if (metrics[index]) metrics[index].textContent = String(value);
     });
     tbody.innerHTML = rows.length
-      ? rows.map(row => `<tr data-row-id="${row.id_solicitacao}" data-status="${esc(row.status)}"><td>#${row.id_solicitacao}</td><td>${esc(row.motivo)}</td><td>PAEE</td><td>${dateText(row.criado_em)}</td><td><span class="status">${esc(statusLabel(row.status))}</span></td><td><button class="btn secondary details-ticket" data-id="${row.id_solicitacao}" type="button">Detalhes</button> ${currentUser?.perfil === 'COORDENADOR' ? `<select class="status-ticket" aria-label="Novo status" data-id="${row.id_solicitacao}"><option value="">Alterar status…</option>${(allowedTransitions[row.status] || []).map(next => `<option value="${next}">${esc(statusLabel(next))}</option>`).join('')}</select>` : ''}</td></tr>`).join('')
+      ? rows.map(row => `<tr data-row-id="${esc(row.id)}" data-status="${esc(row.status)}"><td>${esc(row.id)}</td><td>${esc(row.motivo)}</td><td>${esc(row.aluno_nome)} (${esc(row.matricula)})</td><td>${dateText(row.criado_em)}</td><td><span class="status">${esc(statusLabel(row.status))}</span></td><td><button class="btn secondary details-ticket" data-id="${esc(row.id)}" type="button">Detalhes</button> ${currentUser?.perfil === 'COORDENADOR' ? `<select class="status-ticket" aria-label="Novo status" data-id="${esc(row.id)}"><option value="">Alterar status…</option>${(allowedTransitions[row.status] || []).map(next => `<option value="${next}">${esc(statusLabel(next))}</option>`).join('')}</select>` : ''}</td></tr>`).join('')
       : '<tr><td colspan="6">Nenhuma solicitação disponível.</td></tr>';
     filterTickets();
   } catch (error) {

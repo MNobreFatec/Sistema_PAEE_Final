@@ -28,6 +28,13 @@ export function createDesignacaoRouter(
     controller.listar,
   );
   router.get(
+    "/alunos",
+    authenticate(auth),
+    requirePasswordChangeComplete(),
+    authorize("COORDENADOR"),
+    controller.listarAlunos,
+  );
+  router.get(
     "/alunos-designados",
     authenticate(auth),
     requirePasswordChangeComplete(),

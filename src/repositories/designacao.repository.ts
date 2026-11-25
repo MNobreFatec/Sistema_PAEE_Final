@@ -1,6 +1,7 @@
 import type { QueryResultRow } from "pg";
 import { ApiError } from "../errors/ApiError.js";
 import type {
+  AlunoAdministrativo,
   AlunoDesignado,
   CriarDesignacaoInput,
   DesignacaoCriada,
@@ -28,6 +29,7 @@ export interface DesignacaoStore {
     input: CriarDesignacaoInput,
   ): Promise<DesignacaoCriada>;
   listAll(): Promise<DesignacaoListaItem[]>;
+  listStudents(): Promise<AlunoAdministrativo[]>;
   listActiveStudentsForAssistant(
     assistantId: string,
   ): Promise<AlunoDesignado[]>;
@@ -61,6 +63,14 @@ interface AlunoDesignadoRow extends QueryResultRow {
   matricula: string;
   aluno_nome: string;
   categoria_funcional: string;
+}
+
+interface AlunoAdministrativoRow extends QueryResultRow {
+  aluno_public_id: string;
+  matricula: string;
+  aluno_nome: string;
+  categoria_funcional: string;
+  ativo: boolean;
 }
 
 const userPrefix = "usr_";
@@ -266,6 +276,33 @@ export class DesignacaoRepository implements DesignacaoStore {
     );
 
     return result.rows.map(mapDesignation);
+  }
+
+  async listStudents(): Promise<AlunoAdministrativo[]> {
+    const result = await this.pool.query<AlunoAdministrativoRow>(
+      `SELECT
+         a.public_id::text AS aluno_public_id,
+         a.matricula,
+         u.nome AS aluno_nome,
+         c.codigo AS categoria_funcional,
+         u.ativo
+       FROM public.alunos AS a
+       JOIN public.usuarios AS u ON u.id_usuario = a.id_usuario
+       JOIN public.tipos_usuario AS t
+         ON t.id_tipo_usuario = u.id_tipo_usuario
+       JOIN public.categorias_deficiencia AS c
+         ON c.id_categoria = a.id_categoria
+       WHERE t.codigo = 'ALUNO'
+       ORDER BY u.nome, a.matricula, a.public_id`,
+    );
+
+    return result.rows.map((row) => ({
+      id: formatPublicId(studentPrefix, row.aluno_public_id),
+      matricula: row.matricula,
+      nome: row.aluno_nome,
+      categoriaFuncional: row.categoria_funcional,
+      ativo: row.ativo,
+    }));
   }
 
   async listActiveStudentsForAssistant(

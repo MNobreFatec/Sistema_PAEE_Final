@@ -267,6 +267,34 @@ test(
       const studentOneToken = await login("aluno-1", "ALUNO");
       const studentTwoToken = await login("aluno-2", "ALUNO");
 
+      const studentListResponse = await fetch(
+        `${baseUrl}/api/v1/alunos`,
+        { headers: { Authorization: `Bearer ${coordinatorToken}` } },
+      );
+      assert.equal(studentListResponse.status, 200);
+      const listedStudents = (await studentListResponse.json()) as Array<{
+        id: string;
+        matricula: string;
+        nome: string;
+        categoria_funcional: string;
+        ativo: boolean;
+      }>;
+      assert.deepEqual(
+        listedStudents.find((student) => student.id === studentOne.alunoId),
+        {
+          id: studentOne.alunoId,
+          matricula: `${enrollmentPrefix}-1`,
+          nome: "Usuário sintético aluno-1",
+          categoria_funcional: "AUTISMO",
+          ativo: true,
+        },
+      );
+      const deniedStudentList = await fetch(
+        `${baseUrl}/api/v1/alunos`,
+        { headers: { Authorization: `Bearer assistantOneToken` } },
+      );
+      assert.equal(deniedStudentList.status, 403);
+
       const feedbackSubmission = await fetch(
         `${baseUrl}/api/v1/feedback`,
         {
