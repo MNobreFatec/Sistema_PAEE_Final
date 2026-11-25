@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  apiRequestBlob,
   ApiClientError,
   apiRequest,
   apiRequestVoid,
@@ -8,6 +9,15 @@ import {
   getAccessToken,
   setAccessToken,
 } from "../frontend/js/api.js";
+import {
+  aprovarFormulario,
+  assinarFormulario,
+  baixarAnexoFormulario,
+  enviarAnexoFormulario,
+  listarFormularios,
+  obterFormulario,
+  salvarSecaoFormulario,
+} from "../frontend/js/formularios-api.js";
 import {
   atualizarStatusSolicitacao,
   criarDesignacao,
@@ -196,6 +206,182 @@ test("cliente não define Content-Type em FormData", async (context) => {
   });
 
   assert.equal(result.id, "anexo_teste");
+});
+
+test("módulo de formulários usa contratos versionados para seção, assinatura e anexo", async (context) => {
+  const browser = installBrowserGlobals();
+  context.after(browser.restore);
+  setAccessToken("token-de-teste");
+
+  const formId = "frm_11111111-1111-4111-8111-111111111111";
+  const attachmentId = "ane_22222222-2222-4222-8222-222222222222";
+  const formDetail = {
+    id: formId,
+    solicitacao_id: "sol_33333333-3333-4333-8333-333333333333",
+    status: "EM_PREENCHIMENTO",
+    secoes: [{
+      nome: "socializacao",
+      conteudo: { nota: 4, comentario: "Boa participação." },
+      atualizado_em: "2026-11-24T12:00:00.000Z",
+    }],
+    assinaturas: [],
+    anexo: {
+      id: attachmentId,
+      nome: "laudo.pdf",
+      content_type: "application/pdf",
+      tamanho_bytes: 18,
+      enviado_em: "2026-11-24T12:00:00.000Z",
+    },
+  };
+  const requests: Array<{
+    url: string;
+    method: string;
+    body: BodyInit | null | undefined;
+    headers: Headers;
+  }> = [];
+
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    const headers = new Headers(init?.headers);
+    assert.equal(headers.get("Authorization"), "Bearer token-de-teste");
+    requests.push({ url, method, body: init?.body, headers });
+
+    if (url === "/api/v1/formularios" && method === "GET") {
+      return Response.json([{
+        id: formId,
+        solicitacao_id: formDetail.solicitacao_id,
+        status: formDetail.status,
+        criado_em: "2026-11-24T11:00:00.000Z",
+        atualizado_em: "2026-11-24T12:00:00.000Z",
+      }]);
+    }
+    if (url === `/api/v1/formularios/${formId}` && method === "GET") {
+      return Response.json(formDetail);
+    }
+    if (url.endsWith("/secoes/socializacao") && method === "PUT") {
+      return Response.json(formDetail.secoes[0]);
+    }
+    if (url.endsWith("/assinaturas") && method === "POST") {
+      return Response.json({
+        id: "asi_44444444-4444-4444-8444-444444444444",
+        papel: "COORDENADOR",
+        assinado_em: "2026-11-24T12:05:00.000Z",
+      }, { status: 201 });
+    }
+    if (url.endsWith("/aprovacao") && method === "POST") {
+      return Response.json({ ...formDetail, status: "APROVADO" });
+    }
+    if (url.endsWith("/anexos") && method === "POST") {
+      return Response.json(formDetail.anexo, { status: 201 });
+    }
+    if (url.endsWith(`/anexos/${attachmentId}`) && method === "GET") {
+      return new Response("%PDF-1.7\nsynthetic", {
+        status: 200,
+        headers: { "Content-Type": "application/pdf" },
+      });
+    }
+    throw new Error(`Chamada inesperada: ${method} ${url}`);
+  };
+
+  const summaries = await listarFormularios();
+  assert.equal(summaries[0]?.id, formId);
+  assert.equal((await obterFormulario(formId)).secoes[0]?.nome, "socializacao");
+  await salvarSecaoFormulario(formId, "socializacao", {
+    nota: 4,
+    comentario: "Boa participação.",
+  });
+  assert.equal((await assinarFormulario(formId)).papel, "COORDENADOR");
+  assert.equal((await aprovarFormulario(formId)).status, "APROVADO");
+
+  const file = new File(["%PDF-1.7\nsynthetic"], "laudo.pdf", {
+    type: "application/pdf",
+  });
+  assert.equal(
+    (await enviarAnexoFormulario(formId, file)).id,
+    attachmentId,
+  );
+  const downloaded = await baixarAnexoFormulario(formId, attachmentId);
+  assert.equal(downloaded.type, "application/pdf");
+  assert.match(await downloaded.text(), /synthetic/);
+
+  assert.deepEqual(
+    requests.map(({ url, method }) => [url, method]),
+    [
+      ["/api/v1/formularios", "GET"],
+      [`/api/v1/formularios/${formId}`, "GET"],
+      [`/api/v1/formularios/${formId}/secoes/socializacao`, "PUT"],
+      [`/api/v1/formularios/${formId}/assinaturas`, "POST"],
+      [`/api/v1/formularios/${formId}/aprovacao`, "POST"],
+      [`/api/v1/formularios/${formId}/anexos`, "POST"],
+      [`/api/v1/formularios/${formId}/anexos/${attachmentId}`, "GET"],
+    ],
+  );
+  assert.deepEqual(
+    JSON.parse(String(requests[2]?.body)),
+    { conteudo: { nota: 4, comentario: "Boa participação." } },
+  );
+  assert.equal(requests[5]?.body instanceof FormData, true);
+  assert.equal(requests[5]?.headers.has("Content-Type"), false);
+});
+
+test("módulo de formulários bloqueia upload inválido antes da chamada HTTP", async (context) => {
+  const browser = installBrowserGlobals();
+  context.after(browser.restore);
+  let fetchCalls = 0;
+  globalThis.fetch = async () => {
+    fetchCalls += 1;
+    return Response.json({});
+  };
+
+  const invalidMime = new File(["not a PDF"], "arquivo.txt", {
+    type: "text/plain",
+  });
+  await assert.rejects(
+    enviarAnexoFormulario("frm_teste", invalidMime),
+    TypeError,
+  );
+  assert.equal(fetchCalls, 0);
+
+  const oversized = new File(
+    [new Uint8Array(10 * 1024 * 1024 + 1)],
+    "grande.pdf",
+    { type: "application/pdf" },
+  );
+  await assert.rejects(
+    enviarAnexoFormulario("frm_teste", oversized),
+    TypeError,
+  );
+  assert.equal(fetchCalls, 0);
+});
+
+test("apiRequestBlob mantém autenticação e propaga erros HTTP sem expor o corpo", async (context) => {
+  const browser = installBrowserGlobals();
+  context.after(browser.restore);
+  setAccessToken("token-de-teste");
+
+  globalThis.fetch = async (_input, init) => {
+    assert.equal(
+      new Headers(init?.headers).get("Authorization"),
+      "Bearer token-de-teste",
+    );
+    return new Response(
+      JSON.stringify({
+        erro: { codigo: "ANEXO_NAO_ENCONTRADO", mensagem: "Anexo não encontrado." },
+      }),
+      { status: 404 },
+    );
+  };
+
+  await assert.rejects(
+    apiRequestBlob("/formularios/frm_teste/anexos/ane_teste"),
+    (error: unknown) => {
+      assert.ok(error instanceof ApiClientError);
+      assert.equal(error.status, 404);
+      assert.equal(error.code, "ANEXO_NAO_ENCONTRADO");
+      return true;
+    },
+  );
 });
 
 test("cliente converte envelope de erro e mantém detalhes válidos", async (context) => {

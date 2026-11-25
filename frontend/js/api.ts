@@ -179,3 +179,11 @@ export async function apiRequestVoid(
     );
   }
 }
+
+export async function apiRequestBlob(
+  path: string,
+  init: RequestInit = {},
+): Promise<Blob> {
+  const response = await sendApiRequest(path, init);
+  return response.blob();
+}

@@ -15,6 +15,20 @@ import type {
   StatusSolicitacao,
 } from './solicitacoes-api.js';
 import {
+  ASPECTOS_FORMULARIO,
+  aprovarFormulario,
+  assinarFormulario,
+  baixarAnexoFormulario,
+  enviarAnexoFormulario,
+  listarFormularios,
+  obterFormulario,
+  salvarSecaoFormulario,
+} from './formularios-api.js';
+import type {
+  AspectoFormulario,
+  FormularioDetalhe,
+} from './formularios-api.js';
+import {
   getCurrentUser,
   logout as endSession,
   redirectToLogin,
@@ -92,15 +106,6 @@ interface CursorPage<T> {
   next_cursor: string | null;
 }
 
-interface FormSummary {
-  id_formulario: number;
-  id_solicitacao: number;
-  status: string;
-  secoes?: Record<string, unknown> | null;
-  assinaturas?: unknown[] | null;
-  anexo?: unknown;
-}
-
 interface AdminUser extends PaeeUser {
   categoria_deficiencia?: string | null;
   curso?: string | null;
@@ -134,6 +139,8 @@ let reportsLoading = false;
 let cachedFeedback: FeedbackRow[] = [];
 let feedbackNextCursor: string | null = null;
 let feedbackLoading = false;
+let selectedFormId: string | null = null;
+let selectedForm: FormularioDetalhe | null = null;
 const allowedTransitions: Record<StatusSolicitacao, StatusSolicitacao[]> = {
   ABERTA: ['EM_ANALISE', 'INDEFERIDA'],
   EM_ANALISE: ['EM_PREENCHIMENTO', 'INDEFERIDA'],
@@ -202,11 +209,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-function authHeaders(extra: HeadersInit = {}): Headers {
-  const headers = new Headers(extra);
-  if (token()) headers.set('Authorization', `Bearer ${token()}`);
-  return headers;
-}
 export async function api<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);
   if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
@@ -798,69 +800,115 @@ async function loadFeedback(append = false) {
 }
 
 function setupFormsAndSignatures() {
+  const approvalButton = getElement<HTMLButtonElement>('aprovarFormulario');
+  const downloadButton = getElement<HTMLButtonElement>('baixarAnexo');
+  if (approvalButton) approvalButton.disabled = true;
+  if (downloadButton) downloadButton.disabled = true;
+
   const signatureForm = getElement<HTMLFormElement>('assinaturaForm');
   signatureForm?.addEventListener('submit', event => {
     event.preventDefault();
     void once(signatureForm, async () => {
-      const id = getValue('formulario');
+      const id = selectedFormId;
+      if (!id) {
+        formMessage(signatureForm, 'Selecione um formulário.');
+        return;
+      }
       try {
-        await api(`/api/formularios/${id}/assinar`, { method: 'POST' });
+        await assinarFormulario(id);
         formMessage(signatureForm, `Assinatura de ${currentUser?.perfil || 'perfil autenticado'} registrada.`);
-        await loadForms();
-      } catch (error) { formMessage(signatureForm, errorMessage(error)); }
+        await refreshFormData(id);
+      } catch (error) {
+        await handleFormMutationError(error, signatureForm);
+      }
     });
   });
+
   const sectionForm = getElement<HTMLFormElement>('secaoForm');
   sectionForm?.addEventListener('submit', event => {
     event.preventDefault();
     void once(sectionForm, async () => {
-      const id = getValue('secaoFormularioId');
-      const name = getValue('nomeSecao').trim();
-      const content = getValue('conteudoSecao').trim();
+      const id = selectedFormId;
+      const name = getValue('nomeSecao');
+      const noteValue = getValue('notaSecao');
+      const note = parseFormRating(noteValue);
+      const comment = getValue('conteudoSecao').trim();
+      if (!id) {
+        formMessage(sectionForm, 'Selecione um formulário.');
+        return;
+      }
+      if (!isAspectoFormulario(name) || note === null) {
+        formMessage(sectionForm, 'Selecione um aspecto e uma nota válidos.');
+        return;
+      }
       try {
-        await api(`/api/formularios/${id}/secoes/${encodeURIComponent(name)}`, {
-          method: 'PUT', body: JSON.stringify({ conteudo: content }),
+        await salvarSecaoFormulario(id, name, {
+          nota: note,
+          comentario: comment,
         });
         formMessage(sectionForm, 'Seção salva.');
-        await loadForms();
-      } catch (error) { formMessage(sectionForm, errorMessage(error)); }
+        await refreshFormData(id);
+      } catch (error) {
+        await handleFormMutationError(error, sectionForm);
+      }
     });
   });
+
   const upload = getElement<HTMLFormElement>('anexoForm');
   upload?.addEventListener('submit', event => {
     event.preventDefault();
     void once(upload, async () => {
-      const id = getValue('anexoFormularioId');
+      const id = selectedFormId;
       const file = getElement<HTMLInputElement>('arquivoPdf')?.files?.[0];
-      if (!file) { formMessage(upload, 'Selecione um PDF.'); return; }
-      if (file.size > 10 * 1024 * 1024) { formMessage(upload, 'O arquivo deve ter no máximo 10 MB.'); return; }
-      const body = new FormData();
-      body.append('arquivo', file);
+      if (!id) {
+        formMessage(upload, 'Selecione um formulário.');
+        return;
+      }
+      if (!file) {
+        formMessage(upload, 'Selecione um PDF.');
+        return;
+      }
       try {
-        await api(`/api/formularios/${id}/anexo`, { method: 'POST', body });
+        await enviarAnexoFormulario(id, file);
         formMessage(upload, 'Anexo substituído. O arquivo fica em armazenamento privado.');
-        await loadForms();
-      } catch (error) { formMessage(upload, errorMessage(error)); }
+        upload.reset();
+        await refreshFormData(id);
+      } catch (error) {
+        await handleFormMutationError(error, upload);
+      }
     });
   });
-  getElement<HTMLButtonElement>('baixarAnexo')?.addEventListener('click', async () => {
-    const id = getValue('formulario');
+
+  getElement<HTMLButtonElement>('baixarAnexo')?.addEventListener('click', async event => {
+    const button = event.currentTarget;
     const output = getElement<HTMLElement>('aprovacaoMensagem');
+    const form = selectedForm;
+    if (!selectedFormId || !form?.anexo) {
+      if (output) output.textContent = 'Selecione um formulário com anexo.';
+      return;
+    }
+
+    if (button instanceof HTMLButtonElement) button.disabled = true;
     try {
-      const response = await fetch(`${API}/api/formularios/${id}/anexo`, { headers: authHeaders() });
-      if (!response.ok) throw new Error('Não foi possível baixar o anexo autorizado.');
-      const blob = await response.blob();
+      const blob = await baixarAnexoFormulario(selectedFormId, form.anexo.id);
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = 'anexo-paee.pdf';
+      link.download = form.anexo.nome;
+      link.hidden = true;
+      document.body.append(link);
       link.click();
-      URL.revokeObjectURL(url);
-    } catch (error) { if (output) output.textContent = errorMessage(error); }
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    } catch (error) {
+      if (output) output.textContent = errorMessage(error);
+    } finally {
+      if (button instanceof HTMLButtonElement) button.disabled = !selectedForm?.anexo;
+    }
   });
-  const approvalButton = getElement<HTMLButtonElement>('aprovarFormulario');
+
   approvalButton?.addEventListener('click', async () => {
-    const id = getValue('formulario');
+    const id = selectedFormId;
     const output = getElement<HTMLElement>('aprovacaoMensagem');
     if (!id) {
       if (output) output.textContent = 'Selecione um formulário.';
@@ -868,59 +916,158 @@ function setupFormsAndSignatures() {
     }
     approvalButton.disabled = true;
     try {
-      await api(`/api/formularios/${id}/aprovar`, { method: 'POST' });
+      await aprovarFormulario(id);
       if (output) output.textContent = 'Formulário aprovado.';
-      await loadForms();
-    } catch (error) { if (output) output.textContent = errorMessage(error); }
-    finally { approvalButton.disabled = false; }
+      await refreshFormData(id);
+    } catch (error) {
+      if (output) output.textContent = errorMessage(error);
+      if (error instanceof ApiClientError && error.status === 409) {
+        if (output) {
+          output.textContent = 'O formulário foi alterado por outra pessoa. Os dados foram atualizados.';
+        }
+        await refreshFormData(id);
+      }
+    } finally {
+      approvalButton.disabled = !selectedFormId;
+    }
   });
+
   getElement<HTMLElement>('formulariosResultado')?.addEventListener('click', event => {
     if (!(event.target instanceof Element)) return;
     const button = event.target.closest<HTMLButtonElement>('.escolher-formulario');
     if (!button) return;
     const id = button.dataset.id;
     if (!id) return;
-    const input = getElement<HTMLInputElement>('formulario');
-    const sectionInput = getElement<HTMLInputElement>('secaoFormularioId');
-    const uploadInput = getElement<HTMLInputElement>('anexoFormularioId');
-    if (input) input.value = id;
-    if (sectionInput) sectionInput.value = id;
-    if (uploadInput) uploadInput.value = id;
+    selectForm(id);
   });
 }
-async function loadForms() {
-  const out = getElement<HTMLElement>('formulariosResultado');
-  if (!out) return;
-  try {
-    const rows = await api<FormSummary[]>('/api/formularios');
-    out.innerHTML = rows.length
-      ? `<div class="table-wrap"><table><thead><tr><th>ID</th><th>Solicitação</th><th>Status</th><th>Seções</th><th>Assinaturas</th><th>Ação</th></tr></thead><tbody>${rows.map(form => `<tr><td>#${form.id_formulario}</td><td>#${form.id_solicitacao}</td><td>${esc(statusLabel(form.status))}</td><td>${Object.keys(form.secoes || {}).length}</td><td>${(form.assinaturas || []).length}</td><td><button type="button" class="btn secondary escolher-formulario" data-id="${form.id_formulario}">Selecionar</button>${form.anexo ? ` <button type="button" class="btn secondary baixar-formulario-anexo" data-id="${form.id_formulario}">Baixar PDF</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
-      : '<p class="muted">Nenhum formulário disponível para seu perfil.</p>';
-    out.querySelectorAll<HTMLButtonElement>('.baixar-formulario-anexo').forEach(button => {
-      button.addEventListener('click', () => {
-        const id = button.dataset.id;
-        if (id) void downloadAttachment(id);
-      });
-    });
-  } catch (error) { out.textContent = errorMessage(error); }
+
+function isAspectoFormulario(value: string): value is AspectoFormulario {
+  return ASPECTOS_FORMULARIO.some(aspecto => aspecto === value);
 }
-async function downloadAttachment(id: string): Promise<void> {
-  try {
-    const response = await fetch(`${API}/api/formularios/${id}/anexo`, { headers: authHeaders() });
-    if (!response.ok) throw new Error('Download não autorizado ou anexo ausente.');
-    const blob = await response.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'anexo-paee.pdf';
-    a.click();
-    URL.revokeObjectURL(url);
-  } catch (error) {
-    const message = getElement<HTMLElement>('aprovacaoMensagem');
-    if (message) message.textContent = errorMessage(error);
+
+function parseFormRating(value: string): 1 | 2 | 3 | 4 | 5 | null {
+  switch (value) {
+    case '1': return 1;
+    case '2': return 2;
+    case '3': return 3;
+    case '4': return 4;
+    case '5': return 5;
+    default: return null;
   }
 }
 
+function selectForm(id: string) {
+  selectedFormId = id;
+  selectedForm = null;
+  ['formulario', 'secaoFormularioId', 'anexoFormularioId'].forEach(inputId => {
+    const input = getElement<HTMLInputElement>(inputId);
+    if (input) input.value = id;
+  });
+  const approvalButton = getElement<HTMLButtonElement>('aprovarFormulario');
+  const downloadButton = getElement<HTMLButtonElement>('baixarAnexo');
+  if (approvalButton) approvalButton.disabled = false;
+  if (downloadButton) downloadButton.disabled = true;
+  void loadFormDetails(id);
+}
+
+function clearSelectedForm() {
+  selectedFormId = null;
+  selectedForm = null;
+  const details = getElement<HTMLElement>('formularioDetalhes');
+  if (details) details.textContent = '';
+  ['formulario', 'secaoFormularioId', 'anexoFormularioId'].forEach(inputId => {
+    const input = getElement<HTMLInputElement>(inputId);
+    if (input) input.value = '';
+  });
+  const approvalButton = getElement<HTMLButtonElement>('aprovarFormulario');
+  const downloadButton = getElement<HTMLButtonElement>('baixarAnexo');
+  if (approvalButton) approvalButton.disabled = true;
+  if (downloadButton) downloadButton.disabled = true;
+}
+
+function renderFormDetails(formulario: FormularioDetalhe) {
+  const output = getElement<HTMLElement>('formularioDetalhes');
+  const downloadButton = getElement<HTMLButtonElement>('baixarAnexo');
+  if (!output) return;
+
+  const sectionLabels: Record<AspectoFormulario, string> = {
+    adaptacao_ambiente: 'Adaptação ao ambiente',
+    ferramentas_auxilio: 'Ferramentas de auxílio',
+    socializacao: 'Socialização',
+    integracao_ambiente: 'Integração ao ambiente',
+    compreensao_conteudo: 'Compreensão do conteúdo',
+    comportamento_sala: 'Comportamento em sala',
+  };
+  const sections = formulario.secoes.length
+    ? formulario.secoes.map(section =>
+      `<li><strong>${esc(sectionLabels[section.nome])}</strong> — nota ${section.conteudo.nota}: ${esc(section.conteudo.comentario)}</li>`,
+    ).join('')
+    : '<li>Nenhuma seção preenchida.</li>';
+  const signatures = formulario.assinaturas.length
+    ? formulario.assinaturas.map(signature =>
+      `<li>${esc(signature.papel)} — ${esc(dateText(signature.assinado_em))}</li>`,
+    ).join('')
+    : '<li>Nenhuma assinatura registrada.</li>';
+  const attachment = formulario.anexo
+    ? `${esc(formulario.anexo.nome)} (${esc(formulario.anexo.tamanho_bytes)} bytes)`
+    : 'Nenhum anexo enviado.';
+
+  output.innerHTML = `<dl class="detail-list"><dt>Formulário</dt><dd>${esc(formulario.id)}</dd><dt>Status</dt><dd>${esc(statusLabel(formulario.status))}</dd><dt>Seções</dt><dd><ul>${sections}</ul></dd><dt>Assinaturas</dt><dd><ul>${signatures}</ul></dd><dt>Anexo</dt><dd>${attachment}</dd></dl>`;
+  if (downloadButton) downloadButton.disabled = !formulario.anexo;
+}
+
+async function loadFormDetails(id: string) {
+  const output = getElement<HTMLElement>('formularioDetalhes');
+  if (output) output.textContent = 'Carregando formulário...';
+  try {
+    const formulario = await obterFormulario(id);
+    if (selectedFormId !== id) return;
+    selectedForm = formulario;
+    renderFormDetails(formulario);
+  } catch (error) {
+    if (selectedFormId !== id) return;
+    selectedForm = null;
+    if (output) output.textContent = errorMessage(error);
+    const downloadButton = getElement<HTMLButtonElement>('baixarAnexo');
+    if (downloadButton) downloadButton.disabled = true;
+  }
+}
+
+async function loadForms() {
+  const output = getElement<HTMLElement>('formulariosResultado');
+  if (!output) return;
+  output.textContent = 'Carregando formulários...';
+  try {
+    const forms = await listarFormularios();
+    if (selectedFormId && !forms.some(form => form.id === selectedFormId)) {
+      clearSelectedForm();
+    }
+    output.innerHTML = forms.length
+      ? `<div class="table-wrap"><table><thead><tr><th>Formulário</th><th>Solicitação</th><th>Status</th><th>Atualizado em</th><th>Ação</th></tr></thead><tbody>${forms.map(form => `<tr><td>${esc(form.id)}</td><td>${esc(form.solicitacao_id)}</td><td>${esc(statusLabel(form.status))}</td><td>${esc(dateText(form.atualizado_em))}</td><td><button type="button" class="btn secondary escolher-formulario" data-id="${esc(form.id)}">Selecionar</button></td></tr>`).join('')}</tbody></table></div>`
+      : '<p class="muted">Nenhum formulário disponível para seu perfil.</p>';
+  } catch (error) {
+    clearSelectedForm();
+    output.textContent = errorMessage(error);
+  }
+}
+
+async function refreshFormData(id: string) {
+  await loadForms();
+  if (selectedFormId === id) await loadFormDetails(id);
+}
+
+async function handleFormMutationError(
+  error: unknown,
+  form: HTMLFormElement,
+) {
+  if (error instanceof ApiClientError && error.status === 409) {
+    formMessage(form, 'O formulário foi alterado por outra pessoa. Os dados foram atualizados.');
+    if (selectedFormId) await refreshFormData(selectedFormId);
+    return;
+  }
+  formMessage(form, errorMessage(error));
+}
 function setupHistory() {
   const select = getElement<HTMLSelectElement>('alunoHistorico');
   const out = getElement<HTMLElement>('historicoResultado');
