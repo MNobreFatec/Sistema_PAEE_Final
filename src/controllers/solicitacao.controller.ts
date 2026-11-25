@@ -54,6 +54,7 @@ function getParam(
 function toSolicitacaoListaDto(item: Awaited<ReturnType<SolicitacaoService["listar"]>>[number]) {
   return {
     id: item.id,
+    tipo: "SOLICITACAO_PAEE" as const,
     aluno_id: item.alunoId,
     aluno_nome: item.alunoNome,
     matricula: item.matricula,
@@ -79,6 +80,7 @@ export function createSolicitacaoController(
       const created = await service.criar(user.id, input.data);
       response.status(201).json({
         id: created.id,
+        tipo: "SOLICITACAO_PAEE",
         formulario_id: created.formularioId,
         status: created.status,
         criado_em: created.criadoEm,
@@ -108,6 +110,7 @@ export function createSolicitacaoController(
       response.status(200).json({
         ...toSolicitacaoListaDto(solicitacao),
         formulario_id: solicitacao.formularioId,
+        documentos_editaveis: solicitacao.documentosEditaveis,
       });
     } catch (error) {
       next(error);

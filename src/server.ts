@@ -9,6 +9,7 @@ import { FeedbackRepository } from "./repositories/feedback.repository.js";
 import { AssinaturaRepository } from "./repositories/assinatura.repository.js";
 import { FormularioRepository } from "./repositories/formulario.repository.js";
 import { SolicitacaoRepository } from "./repositories/solicitacao.repository.js";
+import { AnexoSolicitacaoRepository } from "./repositories/anexo-solicitacao.repository.js";
 import { UsuarioRepository } from "./repositories/usuario.repository.js";
 import { AuthService } from "./services/auth.service.js";
 import { AnexoService } from "./services/anexo.service.js";
@@ -19,6 +20,7 @@ import { AssinaturaService } from "./services/assinatura.service.js";
 import { DesignacaoService } from "./services/designacao.service.js";
 import { FormularioService } from "./services/formulario.service.js";
 import { SolicitacaoService } from "./services/solicitacao.service.js";
+import { SolicitacaoAnexoService } from "./services/solicitacao-anexo.service.js";
 import { UsuarioService } from "./services/usuario.service.js";
 import { SupabasePrivateObjectStorage } from "./storage/supabasePrivateObjectStorage.js";
 
@@ -28,6 +30,7 @@ const database = createDatabasePool({
 });
 const designacoesRepository = new DesignacaoRepository(database);
 const solicitacoesRepository = new SolicitacaoRepository(database);
+const anexosSolicitacaoRepository = new AnexoSolicitacaoRepository(database);
 const formulariosRepository = new FormularioRepository(database);
 const assinaturasRepository = new AssinaturaRepository(database);
 const anexosRepository = new AnexoRepository(database);
@@ -51,6 +54,12 @@ const anexos = new AnexoService(
   formularios,
   env.SUPABASE_STORAGE_BUCKET,
 );
+const anexosSolicitacao = new SolicitacaoAnexoService(
+  storage,
+  anexosSolicitacaoRepository,
+  solicitacoes,
+  env.SUPABASE_STORAGE_BUCKET,
+);
 const relatorios = new RelatorioService(relatoriosRepository);
 const estatisticas = new EstatisticaService(estatisticasRepository);
 const feedbacks = new FeedbackService(feedbacksRepository);
@@ -60,6 +69,7 @@ const app = createApp({
   auth,
   users: userService,
   solicitacoes,
+  anexosSolicitacao,
   designacoes,
   formularios,
   anexos,
