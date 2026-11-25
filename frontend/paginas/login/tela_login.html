@@ -134,7 +134,7 @@
               <input
                 type="email"
                 id="identifier"
-                name="username"
+                name="email"
                 autocomplete="username"
                 required
                 class="w-full pl-10 pr-4 py-3 rounded-lg border input-border-subtle bg-white text-fatec-dark text-sm input-focus-ring outline-none transition-all"
@@ -158,6 +158,7 @@
               <input
                 type="password"
                 id="password"
+                autocomplete="current-password"
                 required
                 class="w-full pl-10 pr-11 py-3 rounded-lg border input-border-subtle bg-white text-fatec-dark text-sm input-focus-ring outline-none transition-all"
               />
@@ -183,7 +184,62 @@
           </button>
         </form>
 
-        <p class="text-center text-xs text-fatec-slate mt-8">
+        <form id="initialPasswordForm" class="hidden space-y-5">
+          <div>
+            <h3 class="text-lg font-semibold text-fatec-dark">Defina sua senha pessoal</h3>
+            <p class="text-sm text-fatec-slate mt-1">
+              Para continuar, altere a senha inicial recebida.
+            </p>
+          </div>
+          <div>
+            <label for="initialPasswordCurrent" class="block text-xs font-semibold uppercase tracking-wider text-fatec-slate mb-2">
+              Senha inicial
+            </label>
+            <input
+              type="password"
+              id="initialPasswordCurrent"
+              autocomplete="current-password"
+              required
+              class="w-full px-4 py-3 rounded-lg border input-border-subtle bg-white text-fatec-dark text-sm input-focus-ring outline-none transition-all"
+            />
+          </div>
+          <div>
+            <label for="initialPasswordNew" class="block text-xs font-semibold uppercase tracking-wider text-fatec-slate mb-2">
+              Nova senha (mínimo 12 caracteres)
+            </label>
+            <input
+              type="password"
+              id="initialPasswordNew"
+              autocomplete="new-password"
+              minlength="12"
+              required
+              class="w-full px-4 py-3 rounded-lg border input-border-subtle bg-white text-fatec-dark text-sm input-focus-ring outline-none transition-all"
+            />
+          </div>
+          <div>
+            <label for="initialPasswordConfirm" class="block text-xs font-semibold uppercase tracking-wider text-fatec-slate mb-2">
+              Confirme a nova senha
+            </label>
+            <input
+              type="password"
+              id="initialPasswordConfirm"
+              autocomplete="new-password"
+              minlength="12"
+              required
+              class="w-full px-4 py-3 rounded-lg border input-border-subtle bg-white text-fatec-dark text-sm input-focus-ring outline-none transition-all"
+            />
+          </div>
+          <button
+            type="submit"
+            id="changeInitialPasswordBtn"
+            class="w-full py-3.5 px-4 mt-2 rounded-lg bg-[#B20000] hover:bg-[#990000] text-white font-medium text-sm shadow-md hover:shadow-lg transition-all duration-200 flex items-center justify-center gap-2 focus:ring-4 focus:ring-red-100"
+          >
+            <span id="changePasswordBtnText">Salvar nova senha</span>
+            <i id="changePasswordSpinner" class="fa-solid fa-circle-notch fa-spin hidden"></i>
+          </button>
+        </form>
+
+        <p id="loginHelp" class="text-center text-xs text-fatec-slate mt-8">
           Novo na Fatec Indaiatuba?
           <a href="https://siga.cps.sp.gov.br" target="_blank" rel="noopener noreferrer" class="font-semibold text-fatec-red hover:underline">
             Ative seu primeiro acesso

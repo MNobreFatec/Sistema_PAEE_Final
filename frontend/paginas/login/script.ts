@@ -1,18 +1,10 @@
 import { togglePasswordVisibility } from '../../js/telas';
-
-interface LoginResponse {
-  access_token: string;
-  detail?: string;
-}
-
-const API_URL = window.PAEE_API_URL || window.location.origin;
-
-function isLoginResponse(value: unknown): value is LoginResponse {
-  return typeof value === 'object'
-    && value !== null
-    && 'access_token' in value
-    && typeof value.access_token === 'string';
-}
+import {
+  changeInitialPassword,
+  login,
+  redirectToPortal,
+  resumeSession,
+} from '../../js/auth';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Não foi possível entrar.';
@@ -51,6 +43,19 @@ function showLoginMessage(message: string, isError = false): void {
   text.textContent = message;
 }
 
+function showInitialPasswordForm(): void {
+  const loginForm = document.getElementById('loginForm');
+  const initialPasswordForm = document.getElementById('initialPasswordForm');
+  if (!loginForm || !initialPasswordForm) {
+    showLoginMessage('Não foi possível carregar o formulário de troca de senha.', true);
+    return;
+  }
+  loginForm.classList.add('hidden');
+  document.getElementById('loginHelp')?.classList.add('hidden');
+  initialPasswordForm.classList.remove('hidden');
+  showLoginMessage('Altere a senha inicial para continuar.');
+}
+
 async function handleLogin(form: HTMLFormElement): Promise<void> {
   const identifier = form.querySelector<HTMLInputElement>('#identifier');
   const password = form.querySelector<HTMLInputElement>('#password');
@@ -73,33 +78,77 @@ async function handleLogin(form: HTMLFormElement): Promise<void> {
   showLoginMessage('Verificando credenciais...');
 
   try {
-    const response = await fetch(`${API_URL}/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ username: email, password: senha }),
-    });
-    const result: unknown = await response.json().catch(() => null);
-    if (!response.ok) {
-      const detail = typeof result === 'object' && result !== null && 'detail' in result
-        && typeof result.detail === 'string'
-        ? result.detail
-        : 'Não foi possível entrar.';
-      throw new Error(detail);
-    }
-    if (!isLoginResponse(result)) {
-      throw new Error('A resposta do servidor não contém um token de acesso válido.');
+    const result = await login(email, senha);
+    localStorage.removeItem('paee_email');
+    if (result.troca_senha_obrigatoria) {
+      showInitialPasswordForm();
+      return;
     }
 
-    sessionStorage.setItem('paee_token', result.access_token);
-    sessionStorage.removeItem('paee_usuario');
-    localStorage.removeItem('paee_email');
-    window.location.assign('/frontend/paginas/tela_inicial.html');
+    redirectToPortal();
   } catch (error) {
     showLoginMessage(errorMessage(error), true);
   } finally {
     submitButton.disabled = false;
     buttonText.textContent = 'Entrar no Portal';
     spinner.classList.add('hidden');
+    if (password) password.value = '';
+  }
+}
+
+async function handleInitialPasswordChange(form: HTMLFormElement): Promise<void> {
+  const currentPassword = form.querySelector<HTMLInputElement>('#initialPasswordCurrent');
+  const newPassword = form.querySelector<HTMLInputElement>('#initialPasswordNew');
+  const confirmPassword = form.querySelector<HTMLInputElement>('#initialPasswordConfirm');
+  const submitButton = document.getElementById('changeInitialPasswordBtn');
+  const buttonText = document.getElementById('changePasswordBtnText');
+  const spinner = document.getElementById('changePasswordSpinner');
+
+  if (!currentPassword || !newPassword || !confirmPassword) {
+    showLoginMessage('O formulário de troca de senha está incompleto.', true);
+    return;
+  }
+  if (!(submitButton instanceof HTMLButtonElement) || !buttonText || !spinner) {
+    showLoginMessage('Não foi possível iniciar a troca de senha.', true);
+    return;
+  }
+  if (!form.reportValidity()) return;
+
+  const current = currentPassword.value;
+  const next = newPassword.value;
+  const codePointLength = [...next].length;
+  const byteLength = new TextEncoder().encode(next).length;
+  if (codePointLength < 12 || byteLength > 72) {
+    showLoginMessage('A nova senha deve ter ao menos 12 caracteres e no máximo 72 bytes.', true);
+    return;
+  }
+  if (next !== confirmPassword.value) {
+    showLoginMessage('A confirmação não corresponde à nova senha.', true);
+    return;
+  }
+  if (next === current) {
+    showLoginMessage('A nova senha deve ser diferente da senha inicial.', true);
+    return;
+  }
+
+  hideMessage();
+  submitButton.disabled = true;
+  buttonText.textContent = 'Salvando...';
+  spinner.classList.remove('hidden');
+  showLoginMessage('Atualizando sua senha...');
+
+  try {
+    await changeInitialPassword(current, next);
+    redirectToPortal();
+  } catch (error) {
+    showLoginMessage(errorMessage(error), true);
+  } finally {
+    submitButton.disabled = false;
+    buttonText.textContent = 'Salvar nova senha';
+    spinner.classList.add('hidden');
+    currentPassword.value = '';
+    newPassword.value = '';
+    confirmPassword.value = '';
   }
 }
 
@@ -107,6 +156,12 @@ document.querySelector<HTMLFormElement>('#loginForm')?.addEventListener('submit'
   event.preventDefault();
   const form = event.currentTarget;
   if (form instanceof HTMLFormElement) void handleLogin(form);
+});
+
+document.querySelector<HTMLFormElement>('#initialPasswordForm')?.addEventListener('submit', event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (form instanceof HTMLFormElement) void handleInitialPasswordChange(form);
 });
 
 document.querySelector<HTMLButtonElement>('#togglePasswordBtn')
@@ -141,4 +196,14 @@ document.querySelectorAll<HTMLImageElement>('img[data-fallback-src]').forEach(im
     if (fallback) image.src = fallback;
     image.removeAttribute('data-fallback-src');
   }, { once: true });
+});
+
+void resumeSession().then(state => {
+  if (state === 'authenticated') {
+    redirectToPortal();
+  } else if (state === 'initial-password-change') {
+    showInitialPasswordForm();
+  }
+}).catch(error => {
+  showLoginMessage(errorMessage(error), true);
 });
