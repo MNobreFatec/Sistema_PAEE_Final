@@ -7,7 +7,7 @@ Define criação/consulta de relatórios de acompanhamento, avaliações por asp
 ### `POST /api/v1/relatorios`
 
 **Acesso:** assistente autenticado com designação ativa para o aluno.
-**Objetivo:** registrar relatório de acompanhamento.
+**Objetivo:** salvar um relatório de acompanhamento como rascunho.
 
 **Payload:**
 
@@ -38,7 +38,7 @@ Define criação/consulta de relatórios de acompanhamento, avaliações por asp
 
 `aluno_id` é ID público opaco, resolvido pelo servidor; matrícula não é chave de API. Autor, categoria snapshot, designação e timestamps vêm do servidor. Campos obrigatórios: `aluno_id`, `data_relatorio`, `materia`, `titulo`, `tipo`, `data_inicio`, `data_fim`, `descricao` não vazia e `avaliacoes`; `observacao` pode ser omitida ou vazia e é normalizada sem espaços externos. `situacao` é opcional e assume `Em andamento`. Não aceitar `responsavel` no corpo; ele é derivado do usuário autenticado.
 
-`materia` aceita até 120 caracteres; `titulo`, até 200; `tipo`, até 80 e somente `Atendimentos`, `Chamados`, `Acompanhamento` ou `Geral`; `situacao` aceita `Aberto`, `Em andamento` ou `Concluído`, e o valor legado `Todas` é normalizado para `Em andamento`; comentários por aspecto, até 2000 caracteres. Datas usam `YYYY-MM-DD`; `data_fim` não pode anteceder `data_inicio`. Não é exigido que `data_relatorio` esteja dentro do período. O aluno precisa ter categoria funcional válida:
+`materia` aceita até 120 caracteres; `titulo`, até 200; novos relatórios devem usar o tipo `Acompanhamento`; `situacao` aceita `Aberto`, `Em andamento` ou `Concluído`, e o valor legado `Todas` é normalizado para `Em andamento`; comentários por aspecto, até 2000 caracteres. Datas usam `YYYY-MM-DD`; `data_fim` não pode anteceder `data_inicio`. Não é exigido que `data_relatorio` esteja dentro do período. O aluno precisa ter categoria funcional válida:
 
 | Categoria | Aspectos obrigatórios |
 |---|---|
@@ -49,20 +49,38 @@ Define criação/consulta de relatórios de acompanhamento, avaliações por asp
 
 `avaliacoes` é um objeto indexado pelo código do aspecto e deve conter exatamente os dois aspectos da categoria do aluno. Cada nota é inteiro de 1 a 5; comentário é opcional e, se omitido, vira string vazia. A categoria é snapshot do servidor e não pode ser escolhida pelo cliente.
 
-**Resposta `201`:** relatório criado com os campos normalizados, dois aspectos avaliados, categoria snapshot, identificador público e data de criação.
+**Resposta `201`:** relatório salvo com os campos normalizados, dois aspectos avaliados, categoria snapshot, identificador público, `status_envio: "RASCUNHO"` e `enviado_em: null`.
 
 **Erros:** `400` payload/data/nota/aspecto inválido; `401`; `403` perfil sem permissão; `404` aluno inexistente ou sem designação ativa para o assistente; `409` categoria sem aspectos configurados ou conflito de estado.
 
 ### `GET /api/v1/relatorios`
 
-**Acesso:** assistente autenticado; retorna somente relatórios criados por esse assistente.
-**Objetivo:** listar relatórios para consulta/exportação.
+**Acesso:** assistente autenticado consulta somente os próprios relatórios; coordenação consulta somente os relatórios enviados à coordenação.
+**Objetivo:** listar rascunhos próprios e envios confirmados, ou receber relatórios enviados para consulta administrativa.
 
 **Parâmetros:** `limit` opcional (padrão `50`, máximo `100`) e `cursor` opaco opcional para solicitar a página seguinte. A ordenação é estável por data do relatório e ID público, ambos decrescentes.
 
 **Resposta `200`:** `{ "items": [...], "next_cursor": "..." }`. `next_cursor` é `null` quando não há outra página; `items` fica vazio quando não existem relatórios autorizados. A exportação CSV percorre as páginas até o fim.
 
 **Erros:** `400` limite/cursor inválido; `401`; `403`.
+
+### `PUT /api/v1/relatorios/:id`
+
+**Acesso:** assistente autor do relatório.
+**Objetivo:** atualizar um rascunho próprio. O aluno associado é imutável; todas as demais informações e avaliações são substituídas na mesma transação.
+
+**Resposta `200`:** relatório atualizado e ainda em `RASCUNHO`.
+**Erros:** `400` payload ou aluno vinculado inválido; `401`; `403`; `404 RELATORIO_NAO_ENCONTRADO`; `409 RELATORIO_ENVIADO` quando o relatório já foi encaminhado.
+
+### `POST /api/v1/relatorios/:id/enviar`
+
+**Acesso:** assistente autor, somente para um rascunho.
+**Objetivo:** encaminhar o relatório à coordenação. O envio é final e não existe cancelamento ou assinatura digital neste fluxo.
+
+**Resposta `200`:** relatório com `status_envio: "ENVIADO_COORDENACAO"` e `enviado_em` preenchido.
+**Erros:** `401`; `403`; `404 RELATORIO_NAO_ENCONTRADO`; `409 RELATORIO_ENVIADO` se já encaminhado.
+
+Relatórios que já existiam antes desta migration são tratados como enviados e permanecem bloqueados. A API e o formulário só permitem criar novos relatórios do tipo `Acompanhamento`.
 
 ## Estatísticas
 
@@ -198,7 +216,10 @@ Os IDs são públicos opacos; a resposta não contém o ID interno do usuário n
 - Categoria e aspectos são derivados do cadastro; payload com conjunto diferente dos dois aspectos esperados retorna `400`.
 - Nota não inteira ou fora de 1–5, comentário acima de 2000 caracteres e matéria acima de 120 retornam `400`.
 - Falha ao inserir avaliação não deixa relatório parcial.
-- Assistente não lista relatórios de outro assistente; coordenação não usa a rota de listagem de relatórios.
+- Assistente não lista relatórios de outro assistente; coordenação lista somente relatórios enviados.
+- Relatório recém-criado é rascunho; seu autor pode editá-lo até o envio.
+- Após envio à coordenação, nova edição e novo envio são rejeitados.
+- Relatórios novos de qualquer autor seguem o tipo `Acompanhamento`.
 - Estatísticas filtram por matéria, contam relatórios distintos e usam a fórmula definida.
 - Meses sem notas não aparecem como média zero.
 - Apenas coordenação consulta estatísticas/feedback; somente aluno, assistente e professor enviam feedback.

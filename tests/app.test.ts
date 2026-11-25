@@ -34,6 +34,9 @@ let designacaoCreateActorId: string | undefined;
 let designacaoCreateAlunoId: string | undefined;
 let designacaoCreateAssistenteId: string | undefined;
 let designacaoListCalls = 0;
+let designacaoEndCalls = 0;
+let designacaoEndActorId: string | undefined;
+let designacaoEndRequestedId: string | undefined;
 let studentListCalls = 0;
 let assignedStudentsCalls = 0;
 let assignedStudentsActorId: string | undefined;
@@ -135,12 +138,32 @@ const designacoes: DesignacaoServicePort = {
       assistenteId: input.assistenteId,
       dataInicio: input.dataInicio,
       dataFim: input.dataFim ?? null,
+      encerradaEm: null,
+      ativa: true,
       criadoEm: "2026-11-23T12:00:00.000Z",
     };
   },
   async listar() {
     designacaoListCalls += 1;
     return [];
+  },
+  async encerrar(ator, designacaoId) {
+    designacaoEndCalls += 1;
+    designacaoEndActorId = ator.id;
+    designacaoEndRequestedId = designacaoId;
+    return {
+      id: designacaoId,
+      alunoId: designacaoAlunoId,
+      alunoNome: "Aluno de teste",
+      matricula: "PAEE-017",
+      assistenteId,
+      assistenteNome: "Assistente de teste",
+      dataInicio: "2026-01-01",
+      dataFim: null,
+      encerradaEm: "2026-11-25T13:30:00.000Z",
+      ativa: false,
+      criadoEm: "2026-01-01T13:30:00.000Z",
+    };
   },
   async listarAlunos() {
     studentListCalls += 1;
@@ -287,6 +310,8 @@ const relatorioFixture: Relatorio = {
   observacao: "",
   camposEspecificos: {},
   situacao: "Em andamento",
+  statusEnvio: "RASCUNHO",
+  enviadoEm: null,
   criadoEm: "2026-11-23T12:00:00.000Z",
   avaliacoes: [
     {
@@ -315,6 +340,12 @@ const relatorios: RelatorioServicePort = {
     relatorioListActorId = ator.id;
     relatorioListQuery = query;
     return { items: [], nextCursor: null };
+  },
+  async atualizar() {
+    return relatorioFixture;
+  },
+  async enviar() {
+    return { ...relatorioFixture, statusEnvio: "ENVIADO_COORDENACAO", enviadoEm: "2026-11-25T13:30:00.000Z" };
   },
 };
 
@@ -471,6 +502,12 @@ before(async () => {
     auth,
     users,
     solicitacoes,
+    anexosSolicitacao: {
+      async listar() { throw new Error("Listagem de documentos não esperada neste teste."); },
+      async enviar() { throw new Error("Envio de documentos não esperado neste teste."); },
+      async baixar() { throw new Error("Download de documento não esperado neste teste."); },
+      async remover() { throw new Error("Remoção de documento não esperada neste teste."); },
+    },
     designacoes,
     formularios,
     anexos,
@@ -535,22 +572,24 @@ test("GET /usuarios/me usa a identidade autenticada, não um ID da query", async
   assert.equal(meRequestedId, alunoId);
 });
 
-test("relatórios exigem assistente e usam a identidade autenticada", async () => {
+test("relatórios distinguem o envio do assistente da consulta da coordenação", async () => {
   const anonymous = await fetch(`${baseUrl}/api/v1/relatorios`);
   assert.equal(anonymous.status, 401);
 
-  const forbidden = await fetch(`${baseUrl}/api/v1/relatorios`, {
+  const coordinatorList = await fetch(`${baseUrl}/api/v1/relatorios`, {
     headers: { Authorization: "Bearer coordenador-token" },
   });
-  assert.equal(forbidden.status, 403);
-  assert.equal(relatorioListCalls, 0);
+  assert.equal(coordinatorList.status, 200);
+  assert.deepEqual(await coordinatorList.json(), { items: [], next_cursor: null });
+  assert.equal(relatorioListCalls, 1);
+  assert.equal(relatorioListActorId, coordenadorId);
 
   const listed = await fetch(`${baseUrl}/api/v1/relatorios?assistente_id=${alunoId}&limit=2`, {
     headers: { Authorization: "Bearer assistente-token" },
   });
   assert.equal(listed.status, 200);
   assert.deepEqual(await listed.json(), { items: [], next_cursor: null });
-  assert.equal(relatorioListCalls, 1);
+  assert.equal(relatorioListCalls, 2);
   assert.equal(relatorioListActorId, assistenteId);
   assert.equal(Reflect.get(relatorioListQuery as object, "limit"), "2");
 
@@ -575,6 +614,45 @@ test("relatórios exigem assistente e usam a identidade autenticada", async () =
   assert.equal("campos_especificos" in result, false);
   assert.equal(relatorioCreateCalls, 1);
   assert.equal(relatorioCreateActorId, assistenteId);
+
+  const updated = await fetch(
+    `${baseUrl}/api/v1/relatorios/${relatorioFixture.id}`,
+    {
+      method: "PUT",
+      headers: {
+        Authorization: "Bearer assistente-token",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        aluno_id: designacaoAlunoId,
+        data_relatorio: "2026-11-23",
+        data_inicio: "2026-11-01",
+        data_fim: "2026-11-23",
+        materia: "Matemática",
+        titulo: "Relatório mensal",
+        tipo: "Acompanhamento",
+        descricao: "Acompanhamento do período.",
+        situacao: "Em andamento",
+        avaliacoes: {
+          integracao_ambiente: { nota: 4 },
+          socializacao: { nota: 5, comentario: "Progresso." },
+        },
+      }),
+    },
+  );
+  assert.equal(updated.status, 200);
+
+  const submitted = await fetch(
+    `${baseUrl}/api/v1/relatorios/${relatorioFixture.id}/enviar`,
+    {
+      method: "POST",
+      headers: { Authorization: "Bearer assistente-token" },
+    },
+  );
+  assert.equal(submitted.status, 200);
+  const submittedBody = await submitted.json();
+  assert.equal(submittedBody.status_envio, "ENVIADO_COORDENACAO");
+  assert.equal(submittedBody.enviado_em, "2026-11-25T13:30:00.000Z");
 });
 
 test("estatísticas exigem coordenação e encaminham filtros e IDs públicos", async () => {
@@ -791,6 +869,7 @@ test("POST /solicitacoes deriva a identidade do token e valida o motivo", async 
   assert.equal(created.status, 201);
   assert.deepEqual(body, {
     id: "sol_11111111-1111-4111-8111-111111111111",
+    tipo: "SOLICITACAO_PAEE",
     formulario_id: "frm_22222222-2222-4222-8222-222222222222",
     status: "ABERTA",
     criado_em: "2026-11-23T12:00:00.000Z",
@@ -955,12 +1034,38 @@ test("POST /designacoes exige coordenação e deriva a autoria da sessão", asyn
     assistente_id: assistenteId,
     data_inicio: "2026-02-01",
     data_fim: null,
+    encerrada_em: null,
+    ativa: true,
     criado_em: "2026-11-23T12:00:00.000Z",
   });
   assert.equal(designacaoCreateCalls, 1);
   assert.equal(designacaoCreateActorId, coordenadorId);
   assert.equal(designacaoCreateAlunoId, designacaoAlunoId);
   assert.equal(designacaoCreateAssistenteId, assistenteId);
+});
+
+test("PATCH /designacoes/:id/encerrar exige coordenação e mantém o histórico", async () => {
+  const path = "/api/v1/designacoes/des_11111111-1111-4111-8111-111111111111/encerrar";
+  const forbidden = await fetch(`${baseUrl}${path}`, {
+    method: "PATCH",
+    headers: { Authorization: "Bearer assistente-token" },
+  });
+  assert.equal(forbidden.status, 403);
+  assert.equal(designacaoEndCalls, 0);
+
+  const ended = await fetch(`${baseUrl}${path}`, {
+    method: "PATCH",
+    headers: { Authorization: "Bearer coordenador-token" },
+  });
+  assert.equal(ended.status, 200);
+  const body = await ended.json();
+  assert.equal(body.ativa, false);
+  assert.equal(body.encerrada_em, "2026-11-25T13:30:00.000Z");
+  assert.equal(designacaoEndActorId, coordenadorId);
+  assert.equal(
+    designacaoEndRequestedId,
+    "des_11111111-1111-4111-8111-111111111111",
+  );
 });
 
 test("GET /designacoes é administrativo e alunos-designados usa o assistente autenticado", async () => {

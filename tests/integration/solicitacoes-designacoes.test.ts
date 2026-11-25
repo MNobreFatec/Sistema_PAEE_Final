@@ -12,6 +12,7 @@ import { RelatorioRepository } from "../../src/repositories/relatorio.repository
 import { EstatisticaRepository } from "../../src/repositories/estatistica.repository.js";
 import { FeedbackRepository } from "../../src/repositories/feedback.repository.js";
 import { AnexoRepository } from "../../src/repositories/anexo.repository.js";
+import { AnexoSolicitacaoRepository } from "../../src/repositories/anexo-solicitacao.repository.js";
 import { AssinaturaRepository } from "../../src/repositories/assinatura.repository.js";
 import { FormularioRepository } from "../../src/repositories/formulario.repository.js";
 import { SolicitacaoRepository } from "../../src/repositories/solicitacao.repository.js";
@@ -22,6 +23,7 @@ import { DesignacaoService } from "../../src/services/designacao.service.js";
 import { AssinaturaService } from "../../src/services/assinatura.service.js";
 import { FormularioService } from "../../src/services/formulario.service.js";
 import { SolicitacaoService } from "../../src/services/solicitacao.service.js";
+import { SolicitacaoAnexoService } from "../../src/services/solicitacao-anexo.service.js";
 import { RelatorioService } from "../../src/services/relatorio.service.js";
 import { EstatisticaService } from "../../src/services/estatistica.service.js";
 import { FeedbackService } from "../../src/services/feedback.service.js";
@@ -46,6 +48,7 @@ interface LoginResponse {
 
 interface SolicitationResponse {
   id: string;
+  tipo: "SOLICITACAO_PAEE";
   formulario_id: string;
   status: string;
 }
@@ -97,6 +100,7 @@ test(
     const studentUserIds: string[] = [];
     const studentIds: string[] = [];
     let server: Server | undefined;
+    let cleanupStorage: SupabasePrivateObjectStorage | undefined;
     let cleanupError: unknown;
 
     try {
@@ -202,23 +206,32 @@ test(
         new FormularioRepository(pool),
         new AssinaturaService(new AssinaturaRepository(pool)),
       );
+      const solicitacoes = new SolicitacaoService(
+        new SolicitacaoRepository(pool),
+      );
+      const storage = new SupabasePrivateObjectStorage({
+        url: env.SUPABASE_URL,
+        serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
+        bucket: env.SUPABASE_STORAGE_BUCKET,
+      });
+      cleanupStorage = storage;
       const app = createApp({
         database: pool,
         auth: new AuthService(userRepository, env),
         users: new UsuarioService(userRepository),
-        solicitacoes: new SolicitacaoService(
-          new SolicitacaoRepository(pool),
+        solicitacoes,
+        anexosSolicitacao: new SolicitacaoAnexoService(
+          storage,
+          new AnexoSolicitacaoRepository(pool),
+          solicitacoes,
+          env.SUPABASE_STORAGE_BUCKET,
         ),
         designacoes: new DesignacaoService(
           new DesignacaoRepository(pool),
         ),
         formularios,
         anexos: new AnexoService(
-          new SupabasePrivateObjectStorage({
-            url: env.SUPABASE_URL,
-            serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
-            bucket: env.SUPABASE_STORAGE_BUCKET,
-          }),
+          storage,
           new AnexoRepository(pool),
           formularios,
           env.SUPABASE_STORAGE_BUCKET,
@@ -389,6 +402,135 @@ test(
       assert.equal(studentTwoList.status, 200);
       assert.equal((await studentTwoList.json()).length, 0);
 
+      const createDocumentForm = () => {
+        const form = new FormData();
+        form.append(
+          "arquivos",
+          new Blob([Buffer.from("%PDF-1.7\nsynthetic")], {
+            type: "application/pdf",
+          }),
+          "comprovante.pdf",
+        );
+        return form;
+      };
+      const uploadSolicitationDocuments = (token: string) =>
+        fetch(
+          `${baseUrl}/api/v1/solicitacoes/${solicitation.id}/anexos`,
+          {
+            method: "POST",
+            headers: { Authorization: `Bearer ${token}` },
+            body: createDocumentForm(),
+          },
+        );
+
+      const uploadedDocuments = await uploadSolicitationDocuments(
+        studentOneToken,
+      );
+      assert.equal(uploadedDocuments.status, 201);
+      const firstAttachments = (await uploadedDocuments.json()) as Array<{
+        id: string;
+        nome: string;
+        tamanho_bytes: number;
+      }>;
+      assert.equal(firstAttachments.length, 1);
+      assert.equal(firstAttachments[0]?.nome, "comprovante.pdf");
+
+      const coordinatorDocuments = await fetch(
+        `${baseUrl}/api/v1/solicitacoes/${solicitation.id}/anexos`,
+        { headers: { Authorization: `Bearer ${coordinatorToken}` } },
+      );
+      assert.equal(coordinatorDocuments.status, 200);
+      assert.deepEqual(await coordinatorDocuments.json(), firstAttachments);
+
+      const downloadedDocument = await fetch(
+        `${baseUrl}/api/v1/solicitacoes/${solicitation.id}/anexos/${firstAttachments[0]?.id}`,
+        { headers: { Authorization: `Bearer ${coordinatorToken}` } },
+      );
+      assert.equal(downloadedDocument.status, 200);
+      assert.equal(
+        downloadedDocument.headers.get("content-type"),
+        "application/pdf",
+      );
+      assert.equal(
+        Buffer.from(await downloadedDocument.arrayBuffer()).toString(),
+        "%PDF-1.7\nsynthetic",
+      );
+
+      const hiddenDocuments = await fetch(
+        `${baseUrl}/api/v1/solicitacoes/${solicitation.id}/anexos`,
+        { headers: { Authorization: `Bearer ${studentTwoToken}` } },
+      );
+      assert.equal(hiddenDocuments.status, 404);
+
+      const enterReview = await fetch(
+        `${baseUrl}/api/v1/solicitacoes/${solicitation.id}/status`,
+        {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${coordinatorToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ status: "EM_ANALISE" }),
+        },
+      );
+      assert.equal(enterReview.status, 200);
+      const secondUpload = await uploadSolicitationDocuments(studentOneToken);
+      assert.equal(secondUpload.status, 201);
+      const secondAttachments = (await secondUpload.json()) as Array<{
+        id: string;
+      }>;
+      assert.equal(secondAttachments.length, 1);
+
+      const startFormFill = await fetch(
+        `${baseUrl}/api/v1/solicitacoes/${solicitation.id}/status`,
+        {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${coordinatorToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ status: "EM_PREENCHIMENTO" }),
+        },
+      );
+      assert.equal(startFormFill.status, 200);
+      const blockedUpload = await uploadSolicitationDocuments(studentOneToken);
+      assert.equal(blockedUpload.status, 409);
+      const blockedDelete = await fetch(
+        `${baseUrl}/api/v1/solicitacoes/${solicitation.id}/anexos/${firstAttachments[0]?.id}`,
+        {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${studentOneToken}` },
+        },
+      );
+      assert.equal(blockedDelete.status, 409);
+
+      const reopenCollection = await fetch(
+        `${baseUrl}/api/v1/solicitacoes/${solicitation.id}/status`,
+        {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${coordinatorToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ status: "EM_ANALISE" }),
+        },
+      );
+      assert.equal(reopenCollection.status, 200);
+      const uploadAfterReopen = await uploadSolicitationDocuments(
+        studentOneToken,
+      );
+      assert.equal(uploadAfterReopen.status, 409);
+      for (const attachment of firstAttachments) {
+        const deleted = await fetch(
+          `${baseUrl}/api/v1/solicitacoes/${solicitation.id}/anexos/${attachment.id}`,
+          {
+            method: "DELETE",
+            headers: { Authorization: `Bearer ${studentOneToken}` },
+          },
+        );
+        assert.equal(deleted.status, 409);
+      }
+
       const persistedSolicitation = await pool.query<{
         criado_por: string;
         status: string;
@@ -404,7 +546,14 @@ test(
         [solicitation.id.slice("sol_".length)],
       );
       assert.equal(persistedSolicitation.rows.length, 1);
-      assert.equal(persistedSolicitation.rows[0]?.status, "ABERTA");
+      assert.equal(persistedSolicitation.rows[0]?.status, "EM_ANALISE");
+      const collectionLock = await pool.query<{ locked: boolean }>(
+        `SELECT documentacao_encerrada_em IS NOT NULL AS locked
+         FROM public.solicitacoes
+         WHERE public_id = $1::uuid`,
+        [solicitation.id.slice("sol_".length)],
+      );
+      assert.equal(collectionLock.rows[0]?.locked, true);
       assert.equal(
         persistedSolicitation.rows[0]?.formulario_status,
         "RASCUNHO",
@@ -751,6 +900,14 @@ test(
       if (userIds.length > 0) {
         const cleanup = await pool.connect();
         try {
+          const attachmentPaths = await pool.query<{ storage_path: string }>(
+            `SELECT anexo.storage_path
+             FROM public.anexos_solicitacao AS anexo
+             JOIN public.solicitacoes AS s
+               ON s.id_solicitacao = anexo.id_solicitacao
+             WHERE s.motivo = $1`,
+            [requestReason],
+          );
           await cleanup.query("BEGIN");
           await cleanup.query(
             `DELETE FROM public.formularios AS f
@@ -789,11 +946,17 @@ test(
             [userIds],
           );
           await cleanup.query("COMMIT");
+          if (cleanupStorage) {
+            for (const attachment of attachmentPaths.rows) {
+              await cleanupStorage.remove(attachment.storage_path);
+            }
+          }
 
           const leftovers = await pool.query<{
             users: number;
             students: number;
             solicitations: number;
+            solicitationAttachments: number;
             designations: number;
             reports: number;
             feedbacks: number;
@@ -805,6 +968,10 @@ test(
                 WHERE matricula LIKE $2) AS students,
                (SELECT COUNT(*)::int FROM public.solicitacoes
                 WHERE motivo = $3) AS solicitations,
+               (SELECT COUNT(*)::int FROM public.anexos_solicitacao AS anexo
+                JOIN public.solicitacoes AS s
+                  ON s.id_solicitacao = anexo.id_solicitacao
+                WHERE s.motivo = $3) AS "solicitationAttachments",
                (SELECT COUNT(*)::int FROM public.designacoes d
                 WHERE d.id_aluno = ANY($4::bigint[])) AS designations,
                (SELECT COUNT(*)::int FROM public.relatorios r
@@ -824,6 +991,7 @@ test(
             users: 0,
             students: 0,
             solicitations: 0,
+            solicitationAttachments: 0,
             designations: 0,
             reports: 0,
             feedbacks: 0,
