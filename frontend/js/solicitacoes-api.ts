@@ -62,6 +62,13 @@ export interface AlunoAdministrativoDto {
   ativo: boolean;
 }
 
+export interface AlunoDesignadoDto {
+  id: string;
+  matricula: string;
+  nome: string;
+  categoria_funcional: string;
+}
+
 export interface UsuarioAdministrativoDto {
   id: string;
   nome: string;
@@ -131,6 +138,10 @@ export function atualizarStatusSolicitacao(
 
 export function listarAlunos(): Promise<AlunoAdministrativoDto[]> {
   return apiRequest<AlunoAdministrativoDto[]>("/alunos");
+}
+
+export function listarAlunosDesignados(): Promise<AlunoDesignadoDto[]> {
+  return apiRequest<AlunoDesignadoDto[]>("/alunos-designados");
 }
 
 export function listarUsuarios(): Promise<UsuarioAdministrativoDto[]> {
