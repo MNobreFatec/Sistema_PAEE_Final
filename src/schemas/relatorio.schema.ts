@@ -2,7 +2,6 @@ import { z } from "zod";
 import { ASPECTOS_AVALIACAO } from "../models/Formulario.js";
 import {
   SITUACOES_RELATORIO,
-  TIPOS_RELATORIO,
 } from "../models/Relatorio.js";
 import { dateOnlySchema } from "./date.schema.js";
 
@@ -50,7 +49,7 @@ export const criarRelatorioSchema = z
     data_fim: dateOnlySchema,
     materia: z.string().trim().min(1).max(120),
     titulo: z.string().trim().min(1).max(200),
-    tipo: z.enum(TIPOS_RELATORIO),
+    tipo: z.literal("Acompanhamento"),
     descricao: z.string().trim().min(1),
     observacao: z.string().trim().default(""),
     situacao: situacaoInputSchema,

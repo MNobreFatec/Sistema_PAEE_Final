@@ -17,6 +17,8 @@ export const SITUACOES_RELATORIO = [
 
 export type SituacaoRelatorio = (typeof SITUACOES_RELATORIO)[number];
 
+export type StatusEnvioRelatorio = "RASCUNHO" | "ENVIADO_COORDENACAO";
+
 export interface Relatorio {
   id: string;
   alunoId: string;
@@ -34,6 +36,8 @@ export interface Relatorio {
   observacao: string;
   camposEspecificos: Record<string, unknown>;
   situacao: SituacaoRelatorio;
+  statusEnvio: StatusEnvioRelatorio;
+  enviadoEm: string | null;
   criadoEm: string;
   avaliacoes: AvaliacaoRelatorio[];
 }

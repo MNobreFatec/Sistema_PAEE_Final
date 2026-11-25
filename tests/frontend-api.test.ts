@@ -539,6 +539,8 @@ test("módulos de relatórios e feedback usam os contratos versionados", async (
     descricao: "Descrição do acompanhamento.",
     observacao: "",
     situacao: "Em andamento",
+    status_envio: "RASCUNHO",
+    enviado_em: null,
     criado_em: "2026-11-24T12:00:00.000Z",
     avaliacoes: {
       socializacao: { nota: 4, comentario: "Boa interação." },
