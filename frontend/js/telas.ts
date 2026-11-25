@@ -1,3 +1,12 @@
+import { ApiClientError, clearSession } from './api';
+import {
+  getCurrentUser,
+  logout as endSession,
+  redirectToLogin,
+  redirectToPortal,
+} from './auth';
+import type { SessionUser } from './auth';
+
 /* Interface PAEE. A API, e não esta camada visual, aplica a autorização. */
 type UserRole = 'ALUNO' | 'ASSISTENTE' | 'PROFESSOR' | 'COORDENADOR';
 
@@ -122,7 +131,7 @@ declare global {
 
 const API = window.PAEE_API_URL || '';
 const token = () => sessionStorage.getItem('paee_token') || '';
-let currentUser: PaeeUser | null = null;
+let currentUser: SessionUser | null = null;
 let cachedReports: Report[] = [];
 let reportNextCursor: string | null = null;
 let reportsLoading = false;
@@ -220,9 +229,8 @@ export async function api<T = unknown>(path: string, options: RequestInit = {}):
   }
   const result: unknown = await response.json().catch(() => null);
   if (response.status === 401) {
-    sessionStorage.removeItem('paee_token');
-    sessionStorage.removeItem('paee_usuario');
-    window.location.assign('/frontend/paginas/login/tela_login.html');
+    clearSession();
+    redirectToLogin();
     throw new Error('Sessão encerrada. Entre novamente.');
   }
   if (!response.ok) {
@@ -274,8 +282,8 @@ function parseRoles(value: string | undefined): UserRole[] {
   return (value || '').split(',').filter((role): role is UserRole => validRoleSet.has(role));
 }
 
-function setupRoleUI(user: PaeeUser): boolean {
-  const role = user.nivel_usuario;
+function setupRoleUI(user: SessionUser): boolean {
+  const role = user.perfil;
   const routeRoles: Record<string, UserRole[]> = {
     'solicitacao_paee.html': ['ALUNO'],
     'lista_chamados.html': ['ALUNO', 'COORDENADOR'],
@@ -310,7 +318,7 @@ function setupRoleUI(user: PaeeUser): boolean {
   const allowedRoles = routeRoles[page];
   if (allowedRoles && !can(role, allowedRoles)) {
     if (page === 'feedback.html') {
-      window.location.replace('/frontend/paginas/tela_inicial.html');
+      redirectToPortal();
       return false;
     }
     document.querySelector('.content')?.replaceChildren(Object.assign(document.createElement('section'), {
@@ -335,11 +343,7 @@ function setupRoleUI(user: PaeeUser): boolean {
     logout.type = 'button';
     logout.className = 'btn secondary';
     logout.textContent = 'Sair';
-    logout.addEventListener('click', () => {
-      sessionStorage.removeItem('paee_token');
-      sessionStorage.removeItem('paee_usuario');
-      window.location.assign('/frontend/paginas/login/tela_login.html');
-    });
+    logout.addEventListener('click', endSession);
     footer.appendChild(logout);
   }
   return true;
@@ -347,15 +351,23 @@ function setupRoleUI(user: PaeeUser): boolean {
 
 async function iniciarSessao() {
   if (!token()) {
-    window.location.assign('/frontend/paginas/login/tela_login.html');
+    redirectToLogin();
     return;
   }
   try {
-    currentUser = await api<PaeeUser>('/api/me');
+    currentUser = await getCurrentUser();
     if (!setupRoleUI(currentUser)) return;
     initializePage();
     document.dispatchEvent(new Event('paee:session-ready'));
   } catch (error) {
+    if (
+      error instanceof ApiClientError &&
+      error.code === 'TROCA_SENHA_OBRIGATORIA'
+    ) {
+      redirectToLogin();
+      return;
+    }
+    if (error instanceof ApiClientError && error.status === 401) return;
     const content = document.querySelector('.content');
     if (content) content.textContent = errorMessage(error);
   }
@@ -376,8 +388,8 @@ function initializePage() {
   loadForms();
   loadTickets();
   loadUsers();
-  if (currentUser?.nivel_usuario === 'COORDENADOR') loadAudit();
-  if (currentUser?.nivel_usuario === 'COORDENADOR') loadFeedback();
+  if (currentUser?.perfil === 'COORDENADOR') loadAudit();
+  if (currentUser?.perfil === 'COORDENADOR') loadFeedback();
 }
 
 function setupRequestForm() {
@@ -678,7 +690,7 @@ function setupFeedback() {
     }
   });
   const form = getElement<HTMLFormElement>('feedbackForm');
-  if (currentUser?.nivel_usuario !== 'ALUNO') return;
+  if (currentUser?.perfil !== 'ALUNO') return;
   form?.addEventListener('submit', event => {
     event.preventDefault();
     void once(form, async () => {
@@ -709,7 +721,7 @@ async function loadFeedback(append = false) {
   const out = getElement<HTMLElement>('feedbacksResultado');
   if (
     !out ||
-    currentUser?.nivel_usuario !== 'COORDENADOR' ||
+    currentUser?.perfil !== 'COORDENADOR' ||
     feedbackLoading ||
     (append && !feedbackNextCursor)
   ) return;
@@ -752,7 +764,7 @@ function setupFormsAndSignatures() {
       const id = getValue('formulario');
       try {
         await api(`/api/formularios/${id}/assinar`, { method: 'POST' });
-        formMessage(signatureForm, `Assinatura de ${currentUser?.nivel_usuario || 'perfil autenticado'} registrada.`);
+        formMessage(signatureForm, `Assinatura de ${currentUser?.perfil || 'perfil autenticado'} registrada.`);
         await loadForms();
       } catch (error) { formMessage(signatureForm, errorMessage(error)); }
     });
@@ -944,7 +956,7 @@ async function loadTickets() {
       if (metrics[index]) metrics[index].textContent = String(value);
     });
     tbody.innerHTML = rows.length
-      ? rows.map(row => `<tr data-row-id="${row.id_solicitacao}" data-status="${esc(row.status)}"><td>#${row.id_solicitacao}</td><td>${esc(row.motivo)}</td><td>PAEE</td><td>${dateText(row.criado_em)}</td><td><span class="status">${esc(statusLabel(row.status))}</span></td><td><button class="btn secondary details-ticket" data-id="${row.id_solicitacao}" type="button">Detalhes</button> ${currentUser?.nivel_usuario === 'COORDENADOR' ? `<select class="status-ticket" aria-label="Novo status" data-id="${row.id_solicitacao}"><option value="">Alterar status…</option>${(allowedTransitions[row.status] || []).map(next => `<option value="${next}">${esc(statusLabel(next))}</option>`).join('')}</select>` : ''}</td></tr>`).join('')
+      ? rows.map(row => `<tr data-row-id="${row.id_solicitacao}" data-status="${esc(row.status)}"><td>#${row.id_solicitacao}</td><td>${esc(row.motivo)}</td><td>PAEE</td><td>${dateText(row.criado_em)}</td><td><span class="status">${esc(statusLabel(row.status))}</span></td><td><button class="btn secondary details-ticket" data-id="${row.id_solicitacao}" type="button">Detalhes</button> ${currentUser?.perfil === 'COORDENADOR' ? `<select class="status-ticket" aria-label="Novo status" data-id="${row.id_solicitacao}"><option value="">Alterar status…</option>${(allowedTransitions[row.status] || []).map(next => `<option value="${next}">${esc(statusLabel(next))}</option>`).join('')}</select>` : ''}</td></tr>`).join('')
       : '<tr><td colspan="6">Nenhuma solicitação disponível.</td></tr>';
     filterTickets();
   } catch (error) {
@@ -1058,7 +1070,7 @@ function setupUsers() {
 }
 async function loadUsers() {
   const out = getElement<HTMLElement>('usuariosResultado');
-  if (!out || currentUser?.nivel_usuario !== 'COORDENADOR') return;
+  if (!out || currentUser?.perfil !== 'COORDENADOR') return;
   try {
     const rows = await api<AdminUser[]>('/api/usuarios');
     out.innerHTML = rows.length
@@ -1068,7 +1080,7 @@ async function loadUsers() {
 }
 async function loadAudit() {
   const out = getElement<HTMLElement>('auditoriaResultado');
-  if (!out || currentUser?.nivel_usuario !== 'COORDENADOR') return;
+  if (!out || currentUser?.perfil !== 'COORDENADOR') return;
   try {
     const rows = await api<AuditEvent[]>('/api/auditoria');
     out.innerHTML = rows.length
