@@ -162,6 +162,8 @@ test("repositório cria designação em transação e bloqueia os registros envo
             public_id: "11111111-1111-4111-8111-111111111111",
             data_inicio: "2026-02-01",
             data_fim: "2026-06-30",
+            encerrada_em: null,
+            ativa: true,
             criado_em: new Date("2026-01-15T13:30:00.000Z"),
           }];
         }
@@ -186,6 +188,8 @@ test("repositório cria designação em transação e bloqueia os registros envo
     assistenteId: "usr_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
     dataInicio: "2026-02-01",
     dataFim: "2026-06-30",
+    encerradaEm: null,
+    ativa: true,
     criadoEm: "2026-01-15T13:30:00.000Z",
   });
   assert.equal(statements[0]?.text, "BEGIN");
@@ -288,6 +292,8 @@ test("coordenação recebe IDs públicos e dados relacionados na listagem", asyn
           assistente_nome: "Assistente de teste",
           data_inicio: "2026-02-01",
           data_fim: null,
+          encerrada_em: null,
+          ativa: true,
           criado_em: new Date("2026-01-15T13:30:00.000Z"),
         }];
       },
@@ -308,9 +314,56 @@ test("coordenação recebe IDs públicos e dados relacionados na listagem", asyn
     assistenteNome: "Assistente de teste",
     dataInicio: "2026-02-01",
     dataFim: null,
+    encerradaEm: null,
+    ativa: true,
     criadoEm: "2026-01-15T13:30:00.000Z",
   }]);
   assert.match(queryText, /ORDER BY d\.criado_em DESC/);
+});
+
+test("encerramento preserva o registro e bloqueia uma designação ativa uma única vez", async () => {
+  const statements: Array<{ text: string; values?: unknown[] }> = [];
+  const repository = new DesignacaoRepository(
+    createDesignacaoPool(
+      async () => {
+        throw new Error("Consulta fora da transação não esperada.");
+      },
+      async (text, values) => {
+        statements.push({ text, values });
+        if (text.includes("t.codigo = 'COORDENADOR'")) return [{ id: "51" }];
+        if (text.startsWith("SELECT d.id_designacao")) return [{ id: "72" }];
+        if (text.startsWith("SELECT") && text.includes("designacao_public_id")) {
+          return [{
+            designacao_public_id: "11111111-1111-4111-8111-111111111111",
+            aluno_public_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            aluno_nome: "Aluno de teste",
+            matricula: "PAEE-017",
+            assistente_public_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            assistente_nome: "Assistente de teste",
+            data_inicio: "2026-01-01",
+            data_fim: null,
+            encerrada_em: new Date("2026-11-25T13:30:00.000Z"),
+            ativa: false,
+            criado_em: new Date("2026-01-01T13:30:00.000Z"),
+          }];
+        }
+        return [];
+      },
+    ),
+  );
+
+  const ended = await repository.end(
+    "usr_cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    "des_11111111-1111-4111-8111-111111111111",
+  );
+
+  assert.equal(ended.ativa, false);
+  assert.equal(ended.encerradaEm, "2026-11-25T13:30:00.000Z");
+  assert.ok(statements.some(({ text }) => text.includes("FOR UPDATE OF d")));
+  assert.ok(statements.some(({ text }) => text.includes("SET encerrada_em = NOW()")));
+  assert.ok(statements.some(({ text }) => text.includes("ENCERRAR_DESIGNACAO")));
+  assert.equal(statements.some(({ text }) => text.startsWith("DELETE")), false);
+  assert.equal(statements.at(-1)?.text, "COMMIT");
 });
 
 test("listagem administrativa de alunos retorna IDs públicos e estado", async () => {
@@ -411,11 +464,28 @@ test("serviço exige coordenação para criar e lista e valida novamente o perí
         assistenteId: input.assistenteId,
         dataInicio: input.dataInicio,
         dataFim: input.dataFim ?? null,
+        encerradaEm: null,
+        ativa: true,
         criadoEm: "2026-01-15T13:30:00.000Z",
       };
     },
     async listAll() {
       return [];
+    },
+    async end() {
+      return {
+        id: "des_11111111-1111-4111-8111-111111111111",
+        alunoId: "alu_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        alunoNome: "Aluno de teste",
+        matricula: "PAEE-017",
+        assistenteId: "usr_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        assistenteNome: "Assistente de teste",
+        dataInicio: "2026-01-01",
+        dataFim: null,
+        encerradaEm: "2026-11-25T13:30:00.000Z",
+        ativa: false,
+        criadoEm: "2026-01-01T13:30:00.000Z",
+      };
     },
     async listStudents() {
       return [];

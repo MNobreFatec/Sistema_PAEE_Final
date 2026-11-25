@@ -5,6 +5,8 @@ export interface Designacao {
   criadoPor: string;
   dataInicio: string;
   dataFim: string | null;
+  encerradaEm: string | null;
+  ativa: boolean;
   criadoEm: string;
 }
 
