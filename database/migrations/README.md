@@ -101,14 +101,20 @@ No PowerShell:
 ```powershell
 $env:RUN_DATABASE_INTEGRATION_TESTS = "1"
 $env:DATABASE_URL = "<DATABASE_URL_DO_SUPABASE_DE_DESENVOLVIMENTO>"
+$env:AUTH_JWT_SECRET = "<SEGREDO_SINTETICO_COM_32_OU_MAIS_CARACTERES>"
 npm test
 Remove-Item Env:RUN_DATABASE_INTEGRATION_TESTS
 Remove-Item Env:DATABASE_URL
+Remove-Item Env:AUTH_JWT_SECRET
 ```
 
-O teste executa somente `SELECT 1 AS result`, fecha o pool no `finally` e não
-cria nem altera dados. Não use URL, senha ou token de produção. Não registre o
-valor de `DATABASE_URL` em commits, logs ou evidências.
+O teste integrado cria usuários, designações, relatórios e feedbacks sintéticos
+com identificadores aleatórios, executa as verificações e tenta remover esses
+registros no `finally`. Ele altera dados temporariamente e deve apontar somente
+para um banco de desenvolvimento isolado, nunca para produção ou um ambiente
+compartilhado. Uma interrupção abrupta ou falha durante a limpeza pode deixar
+fixtures; confira o banco antes de repetir o teste. Não use credenciais reais em
+comandos registrados, commits, logs ou evidências.
 
 Antes da primeira aplicação real no ambiente isolado:
 

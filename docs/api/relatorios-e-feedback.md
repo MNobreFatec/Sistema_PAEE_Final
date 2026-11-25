@@ -92,7 +92,7 @@ Define criação/consulta de relatórios de acompanhamento, avaliações por asp
 }
 ```
 
-O mês é agrupado pela `data_relatorio`. `quantidade_relatorios` conta relatórios distintos com ao menos uma nota válida. `media` é a média aritmética de todas as notas individuais do mês (cada nota tem o mesmo peso); `medias_aspectos` calcula a média de cada aspecto separadamente. Médias são arredondadas a duas casas. Mês sem nota válida não aparece; não retornar média zero inventada.
+O mês é agrupado pela `data_relatorio`. `quantidade_relatorios` conta todos os relatórios distintos do mês, inclusive os sem avaliações válidas, desde que haja ao menos uma nota válida no mês. `media` e `medias_aspectos` consideram somente notas válidas de aspectos compatíveis com a categoria snapshot do relatório; cada nota tem o mesmo peso. Médias são arredondadas a duas casas. Mês sem nota válida não aparece; não retornar média zero inventada.
 
 ### `GET /api/v1/alunos/:alunoId/estatisticas`
 

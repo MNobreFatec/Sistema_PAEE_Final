@@ -207,10 +207,16 @@ export class EstatisticaRepository implements EstatisticaStore {
            ON aspecto.id_aspecto = avaliacao.id_aspecto
           AND aspecto.id_categoria = filtered.id_categoria_snapshot
        ),
+       monthly_reports AS (
+         SELECT
+           date_trunc('month', data_relatorio)::date AS mes_inicio,
+           COUNT(*)::integer AS quantidade_relatorios
+         FROM filtered_reports
+         GROUP BY date_trunc('month', data_relatorio)::date
+       ),
        monthly_totals AS (
          SELECT
            date_trunc('month', data_relatorio)::date AS mes_inicio,
-           COUNT(DISTINCT id_relatorio)::integer AS quantidade_relatorios,
            ROUND(AVG(nota)::numeric, 2) AS media
          FROM valid_scores
          GROUP BY date_trunc('month', data_relatorio)::date
@@ -232,10 +238,11 @@ export class EstatisticaRepository implements EstatisticaStore {
        )
        SELECT
          to_char(totals.mes_inicio, 'YYYY-MM') AS mes,
-         totals.quantidade_relatorios,
+         reports.quantidade_relatorios,
          totals.media::text AS media,
          aspects.medias_aspectos
        FROM monthly_totals AS totals
+       JOIN monthly_reports AS reports USING (mes_inicio)
        JOIN monthly_aspects AS aspects USING (mes_inicio)
        ORDER BY totals.mes_inicio`,
       [alunoId, materia ?? null],

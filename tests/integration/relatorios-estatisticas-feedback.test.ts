@@ -316,6 +316,12 @@ test(
       );
       assert.ok(emptyReportId);
 
+      const emptyCurrentMonthReportId = await createLegacyReport(
+        today,
+        "Relatório legado sem avaliações no mês com notas",
+      );
+      assert.ok(emptyCurrentMonthReportId);
+
       const mismatchedReportId = await createLegacyReport(
         today,
         "Relatório com aspecto incompatível",
@@ -373,7 +379,7 @@ test(
       assert.deepEqual(statistics.estatisticas_mensais, [
         {
           mes: today.slice(0, 7),
-          quantidade_relatorios: 2,
+          quantidade_relatorios: 4,
           media: 3.67,
           medias_aspectos: {
             integracao_ambiente: 5,

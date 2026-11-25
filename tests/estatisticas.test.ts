@@ -84,7 +84,18 @@ test("repositório agrega notas válidas sem multiplicar relatórios e aplica fi
     text.includes("WITH filtered_reports AS"),
   );
   assert.deepEqual(aggregateCall?.values, [null, "matemática"]);
-  assert.match(aggregateCall?.text ?? "", /COUNT\(DISTINCT id_relatorio\)/);
+  assert.match(
+    aggregateCall?.text ?? "",
+    /monthly_reports AS \([\s\S]*?COUNT\(\*\)::integer AS quantidade_relatorios[\s\S]*?FROM filtered_reports/,
+  );
+  assert.match(
+    aggregateCall?.text ?? "",
+    /JOIN monthly_reports AS reports USING \(mes_inicio\)/,
+  );
+  assert.match(
+    aggregateCall?.text ?? "",
+    /ROUND\(AVG\(nota\)::numeric, 2\) AS media[\s\S]*?FROM valid_scores/,
+  );
   assert.match(
     aggregateCall?.text ?? "",
     /aspecto\.id_categoria = filtered\.id_categoria_snapshot/,
