@@ -279,6 +279,7 @@ export class FormularioRepository implements FormularioStore {
              WHERE d.id_aluno = s.id_aluno
                AND d.id_assistente = ator.id_usuario
                AND d.data_inicio <= CURRENT_DATE
+               AND d.encerrada_em IS NULL
                AND (d.data_fim IS NULL OR d.data_fim >= CURRENT_DATE)
            )
          )
@@ -351,6 +352,7 @@ export class FormularioRepository implements FormularioStore {
                WHERE d.id_aluno = s.id_aluno
                  AND d.id_assistente = ator.id_usuario
                  AND d.data_inicio <= CURRENT_DATE
+                 AND d.encerrada_em IS NULL
                  AND (d.data_fim IS NULL OR d.data_fim >= CURRENT_DATE)
              )
            )

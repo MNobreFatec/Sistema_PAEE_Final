@@ -277,6 +277,12 @@ test(
         solicitacoes: new SolicitacaoService(
           new SolicitacaoRepository(pool),
         ),
+        anexosSolicitacao: {
+          async listar() { throw new Error("Documentos de solicitação não usados neste teste."); },
+          async enviar() { throw new Error("Documentos de solicitação não usados neste teste."); },
+          async baixar() { throw new Error("Documentos de solicitação não usados neste teste."); },
+          async remover() { throw new Error("Documentos de solicitação não usados neste teste."); },
+        },
         designacoes: new DesignacaoService(
           new DesignacaoRepository(pool),
         ),
