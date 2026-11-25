@@ -4,13 +4,18 @@ import type {
   AnexoFormulario,
   AnexoFormularioPersistido,
 } from "../models/Anexo.js";
-import type { PerfilPaee } from "../models/Usuario.js";
+import type { FormularioDetalhe } from "../models/Formulario.js";
 import type { FormularioAtor, FormularioServicePort } from "./formulario.service.js";
 import type {
   AnexoStore,
   SaveAnexoMetadataResult,
 } from "../repositories/anexo.repository.js";
 import type { PrivateObjectStorage } from "../storage/privateObjectStorage.js";
+import {
+  MAX_PDF_BYTES,
+  sanitizePdfFilename,
+  validatePdf,
+} from "./pdfDocument.js";
 
 export interface AnexoUploadFile {
   buffer: Buffer;
@@ -37,23 +42,6 @@ export interface AnexoServicePort {
   ): Promise<AnexoDownload>;
 }
 
-const maxPdfBytes = 10 * 1024 * 1024;
-const pdfMagic = Buffer.from("%PDF-");
-
-function arquivoInvalido(message: string): ApiError {
-  return new ApiError(400, "ARQUIVO_INVALIDO", message);
-}
-
-function sanitizeDisplayFilename(filename: string): string {
-  const safeName = filename
-    .replace(/[\\/\u0000-\u001f\u007f]/g, "_")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/\.pdf$/i, "");
-  const basename = Array.from(safeName).slice(0, 176).join("") || "documento";
-  return `${basename}.pdf`;
-}
-
 function toPublicAnexo(anexo: AnexoFormularioPersistido): AnexoFormulario {
   return {
     id: anexo.id,
@@ -65,21 +53,25 @@ function toPublicAnexo(anexo: AnexoFormularioPersistido): AnexoFormulario {
 }
 
 function assertCanUpload(
-  status: string,
-  signatureCount: number,
-  perfil: PerfilPaee,
-): asserts perfil is "COORDENADOR" | "ASSISTENTE" {
-  if (perfil !== "COORDENADOR" && perfil !== "ASSISTENTE") {
+  form: FormularioDetalhe,
+  actor: FormularioAtor,
+): asserts actor is FormularioAtor & { perfil: "COORDENADOR" | "ASSISTENTE" } {
+  if (actor.perfil !== "COORDENADOR" && actor.perfil !== "ASSISTENTE") {
     throw new ApiError(403, "PERMISSAO_NEGADA", "Acesso não permitido.");
   }
-  if (
-    (status !== "RASCUNHO" && status !== "EM_PREENCHIMENTO") ||
-    signatureCount > 0
-  ) {
+  const latestSignature = form.assinaturas.at(-1);
+  const canUploadBeforeSignatures =
+    (form.status === "RASCUNHO" || form.status === "EM_PREENCHIMENTO") &&
+    form.assinaturas.length === 0;
+  const canReplaceAfterOwnSignature =
+    form.status === "AGUARDANDO_ASSINATURAS" &&
+    latestSignature?.usuarioId === actor.id &&
+    latestSignature.papel === actor.perfil;
+  if (!canUploadBeforeSignatures && !canReplaceAfterOwnSignature) {
     throw new ApiError(
       409,
       "FORMULARIO_BLOQUEADO",
-      "O anexo não pode ser enviado ou substituído após uma assinatura.",
+      "Somente o último perfil que assinou pode substituir o PDF enquanto as assinaturas estão em andamento.",
     );
   }
 }
@@ -98,23 +90,14 @@ export class AnexoService implements AnexoServicePort {
     file: AnexoUploadFile,
   ): Promise<AnexoFormulario> {
     const form = await this.formularios.obter(formularioId, actor);
+    assertCanUpload(form, actor);
     const perfil = actor.perfil;
-    assertCanUpload(form.status, form.assinaturas.length, perfil);
 
-    if (file.buffer.length === 0 || file.buffer.length > maxPdfBytes) {
-      throw arquivoInvalido("O PDF deve ter entre 1 byte e 10 MiB.");
-    }
-    if (
-      file.mimetype !== "application/pdf" ||
-      file.buffer.length < pdfMagic.length ||
-      !file.buffer.subarray(0, pdfMagic.length).equals(pdfMagic)
-    ) {
-      throw arquivoInvalido("Envie um arquivo PDF válido.");
-    }
+    validatePdf(file);
 
     const storagePath = `${form.id}/${randomUUID()}.pdf`;
     const sha256 = createHash("sha256").update(file.buffer).digest("hex");
-    const nomeOriginal = sanitizeDisplayFilename(file.originalname);
+    const nomeOriginal = sanitizePdfFilename(file.originalname);
 
     await this.storage.put(storagePath, file.buffer, {
       contentType: "application/pdf",
@@ -173,7 +156,7 @@ export class AnexoService implements AnexoServicePort {
 
     return {
       file: await this.storage.get(anexo.storagePath),
-      filename: sanitizeDisplayFilename(anexo.nomeOriginal),
+      filename: sanitizePdfFilename(anexo.nomeOriginal),
       contentType: "application/pdf",
     };
   }

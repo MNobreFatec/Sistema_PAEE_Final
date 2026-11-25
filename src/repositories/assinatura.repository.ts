@@ -200,6 +200,7 @@ export class AssinaturaRepository {
        WHERE d.id_aluno = $1
          AND d.id_assistente = $2
          AND d.data_inicio <= CURRENT_DATE
+         AND d.encerrada_em IS NULL
          AND (d.data_fim IS NULL OR d.data_fim >= CURRENT_DATE)
        LIMIT 1`,
       [form.aluno_id_interno, actorId],
