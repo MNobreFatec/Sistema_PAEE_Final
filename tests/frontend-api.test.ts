@@ -23,12 +23,27 @@ import {
   criarDesignacao,
   criarSolicitacao,
   listarAlunos,
+  listarAlunosDesignados,
   listarDesignacoes,
   listarHistoricoAluno,
   listarSolicitacoes,
   listarUsuarios,
   obterSolicitacao,
 } from "../frontend/js/solicitacoes-api.js";
+import {
+  criarRelatorio,
+  listarRelatorios,
+  obterEstatisticasAluno,
+  obterEstatisticasGerais,
+} from "../frontend/js/relatorios-api.js";
+import type {
+  CriarRelatorioInput,
+  RelatorioDto,
+} from "../frontend/js/relatorios-api.js";
+import {
+  enviarFeedback,
+  listarFeedback,
+} from "../frontend/js/feedback-api.js";
 
 function installBrowserGlobals() {
   const originalFetch = Object.getOwnPropertyDescriptor(globalThis, "fetch");
@@ -148,6 +163,7 @@ test("módulo de solicitações usa rotas versionadas e payloads contratuais", a
     "EM_ANALISE",
   );
   await listarAlunos();
+  await listarAlunosDesignados();
   await listarUsuarios();
   await listarHistoricoAluno("alu_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
   await criarDesignacao({
@@ -166,6 +182,7 @@ test("módulo de solicitações usa rotas versionadas e payloads contratuais", a
       ["/api/v1/solicitacoes/sol_11111111-1111-4111-8111-111111111111", "GET"],
       ["/api/v1/solicitacoes/sol_11111111-1111-4111-8111-111111111111/status", "PATCH"],
       ["/api/v1/alunos", "GET"],
+      ["/api/v1/alunos-designados", "GET"],
       ["/api/v1/usuarios", "GET"],
       ["/api/v1/alunos/alu_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/historico", "GET"],
       ["/api/v1/designacoes", "POST"],
@@ -178,7 +195,7 @@ test("módulo de solicitações usa rotas versionadas e payloads contratuais", a
   assert.deepEqual(JSON.parse(requests[3]?.body ?? "null"), {
     status: "EM_ANALISE",
   });
-  assert.deepEqual(JSON.parse(requests[7]?.body ?? "null"), {
+  assert.deepEqual(JSON.parse(requests[8]?.body ?? "null"), {
     aluno_id: "alu_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     assistente_id: "usr_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
     data_inicio: "2026-02-01",
@@ -501,6 +518,160 @@ test("401 limpa a sessão e notifica que a autenticação expirou", async (conte
   assert.equal(sessionStorage.getItem("paee_usuario"), null);
   assert.equal(browser.events.length, 1);
   assert.equal(browser.events[0]?.type, "paee:session-expired");
+});
+
+test("módulos de relatórios e feedback usam os contratos versionados", async (context) => {
+  const browser = installBrowserGlobals();
+  context.after(browser.restore);
+  setAccessToken("token-de-teste");
+
+  const alunoId = "alu_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const report: RelatorioDto = {
+    id: "rel_11111111-1111-4111-8111-111111111111",
+    aluno_id: alunoId,
+    categoria_funcional: "AUTISMO",
+    data_relatorio: "2026-11-24",
+    data_inicio: "2026-11-01",
+    data_fim: "2026-11-24",
+    materia: "Matemática",
+    titulo: "Acompanhamento mensal",
+    tipo: "Acompanhamento",
+    descricao: "Descrição do acompanhamento.",
+    observacao: "",
+    situacao: "Em andamento",
+    criado_em: "2026-11-24T12:00:00.000Z",
+    avaliacoes: {
+      socializacao: { nota: 4, comentario: "Boa interação." },
+      integracao_ambiente: { nota: 5, comentario: "Participa das atividades." },
+    },
+  };
+  const input: CriarRelatorioInput = {
+    aluno_id: alunoId,
+    data_relatorio: report.data_relatorio,
+    data_inicio: report.data_inicio,
+    data_fim: report.data_fim,
+    materia: report.materia,
+    titulo: report.titulo,
+    tipo: "Acompanhamento",
+    descricao: report.descricao,
+    situacao: "Em andamento",
+    avaliacoes: report.avaliacoes,
+  };
+  const statistics = {
+    materias: ["Matemática"],
+    estatisticas_mensais: [{
+      mes: "2026-11",
+      quantidade_relatorios: 1,
+      media: 4.5,
+      medias_aspectos: { socializacao: 4, integracao_ambiente: 5 },
+    }, {
+      mes: "2026-10",
+      quantidade_relatorios: 0,
+      media: null,
+      medias_aspectos: { socializacao: null },
+    }],
+  };
+  const feedback = {
+    id: "fee_22222222-2222-4222-8222-222222222222",
+    assunto: "Atendimento",
+    avaliacao: 5,
+    comentario: "O atendimento foi ótimo.",
+    nome_snapshot: "Aluno de teste",
+    email_snapshot: "aluno@example.test",
+    criado_em: "2026-11-24T12:10:00.000Z",
+  };
+  const requests: Array<{
+    url: string;
+    method: string;
+    body: string | undefined;
+  }> = [];
+
+  globalThis.fetch = async (inputUrl, init) => {
+    const url = String(inputUrl);
+    const method = init?.method ?? "GET";
+    requests.push({
+      url,
+      method,
+      body: typeof init?.body === "string" ? init.body : undefined,
+    });
+
+    if (url === "/api/v1/relatorios" && method === "POST") {
+      return Response.json(report, { status: 201 });
+    }
+    if (url === "/api/v1/relatorios?limit=2&cursor=relatorio-cursor") {
+      return Response.json({ items: [report], next_cursor: null });
+    }
+    if (url === "/api/v1/relatorios/estatisticas") {
+      return Response.json(statistics);
+    }
+    if (url === `/api/v1/alunos/${alunoId}/estatisticas?materia=Matem%C3%A1tica`) {
+      return Response.json({
+        ...statistics,
+        aluno: {
+          id: alunoId,
+          matricula: "MAT-001",
+          nome: "Aluno de teste",
+          categoria_funcional: "AUTISMO",
+        },
+        aspectos: [
+          { codigo: "socializacao", nome: "Socialização" },
+          { codigo: "integracao_ambiente", nome: "Integração ao ambiente" },
+        ],
+      });
+    }
+    if (url === "/api/v1/feedback" && method === "POST") {
+      return Response.json({
+        id: feedback.id,
+        assunto: feedback.assunto,
+        avaliacao: feedback.avaliacao,
+        criado_em: feedback.criado_em,
+      }, { status: 201 });
+    }
+    if (url === "/api/v1/feedback?limit=1&cursor=feedback-cursor") {
+      return Response.json({ items: [feedback], next_cursor: null });
+    }
+    throw new Error(`Chamada inesperada: ${method} ${url}`);
+  };
+
+  assert.equal((await criarRelatorio(input)).id, report.id);
+  assert.equal(
+    (await listarRelatorios({ limit: 2, cursor: "relatorio-cursor" })).items[0]?.id,
+    report.id,
+  );
+  const generalStatistics = await obterEstatisticasGerais();
+  assert.equal(generalStatistics.estatisticas_mensais[0]?.media, 4.5);
+  assert.equal(generalStatistics.estatisticas_mensais[1]?.media, null);
+  assert.equal((await obterEstatisticasAluno(alunoId, "Matemática")).aluno.id, alunoId);
+  assert.equal(
+    (await enviarFeedback({
+      assunto: "Atendimento",
+      avaliacao: 5,
+      comentario: " O atendimento foi ótimo. ",
+    })).id,
+    feedback.id,
+  );
+  assert.equal(
+    (await listarFeedback({ limit: 1, cursor: "feedback-cursor" })).items[0]?.comentario,
+    feedback.comentario,
+  );
+
+  assert.deepEqual(
+    requests.map(({ url, method }) => [url, method]),
+    [
+      ["/api/v1/relatorios", "POST"],
+      ["/api/v1/relatorios?limit=2&cursor=relatorio-cursor", "GET"],
+      ["/api/v1/relatorios/estatisticas", "GET"],
+      [`/api/v1/alunos/${alunoId}/estatisticas?materia=Matem%C3%A1tica`, "GET"],
+      ["/api/v1/feedback", "POST"],
+      ["/api/v1/feedback?limit=1&cursor=feedback-cursor", "GET"],
+    ],
+  );
+  assert.deepEqual(JSON.parse(requests[0]?.body ?? "null"), input);
+  assert.deepEqual(JSON.parse(requests[4]?.body ?? "null"), {
+    assunto: "Atendimento",
+    avaliacao: 5,
+    comentario: "O atendimento foi ótimo.",
+  });
 });
 
 test("clearSession remove somente os dados da sessão PAEE", (context) => {
