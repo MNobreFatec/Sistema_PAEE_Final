@@ -1,5 +1,6 @@
 import { ApiError } from "../errors/ApiError.js";
 import type {
+  AlunoAdministrativo,
   AlunoDesignado,
   CriarDesignacaoInput,
   DesignacaoCriada,
@@ -20,6 +21,7 @@ export interface DesignacaoServicePort {
     input: CriarDesignacaoInput,
   ): Promise<DesignacaoCriada>;
   listar(ator: DesignacaoAtor): Promise<DesignacaoListaItem[]>;
+  listarAlunos(ator: DesignacaoAtor): Promise<AlunoAdministrativo[]>;
   listarAlunosDesignados(ator: DesignacaoAtor): Promise<AlunoDesignado[]>;
 }
 
@@ -68,6 +70,11 @@ export class DesignacaoService implements DesignacaoServicePort {
   listar(ator: DesignacaoAtor): Promise<DesignacaoListaItem[]> {
     exigirPerfil(ator, "COORDENADOR");
     return this.designacoes.listAll();
+  }
+
+  listarAlunos(ator: DesignacaoAtor): Promise<AlunoAdministrativo[]> {
+    exigirPerfil(ator, "COORDENADOR");
+    return this.designacoes.listStudents();
   }
 
   listarAlunosDesignados(

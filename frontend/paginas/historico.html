@@ -81,7 +81,22 @@
      <div class="date" id="date">
      </div>
     </div>
-    <section class="panel"><h3>Histórico</h3><div class="form-grid"><div class="field"><label for="matriculaHistorico">Matrícula</label><input id="matriculaHistorico" type="text"></div><div class="field" data-role-only="COORDENADOR"><button id="buscarHistorico" type="button">Consultar matrícula</button></div></div><div id="historicoResultado" class="table-wrap" aria-live="polite">Carregando histórico...</div></section>
+    <section class="panel">
+     <h3>Histórico</h3>
+     <p class="muted">Selecione o aluno para consultar suas solicitações registradas.</p>
+     <div class="form-grid">
+      <div class="field">
+       <label for="alunoHistorico">Aluno</label>
+       <select id="alunoHistorico" required>
+        <option value="">Carregando alunos...</option>
+       </select>
+      </div>
+      <div class="field" data-role-only="COORDENADOR">
+       <button id="buscarHistorico" type="button">Consultar histórico</button>
+      </div>
+     </div>
+     <div id="historicoResultado" class="table-wrap" aria-live="polite">Selecione um aluno para consultar o histórico.</div>
+    </section>
    </main>
   </div>
   <script type="module" src="../js/telas.ts">

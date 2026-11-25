@@ -1,16 +1,10 @@
-import { api } from './telas';
-
-interface DashboardSolicitation {
-  id_solicitacao: number;
-  motivo: string;
-  status: string;
-  criado_em: string | null;
-}
-
-interface DashboardStudent {
-  nome?: string | null;
-  matricula: string;
-}
+import { listarAlunos, listarSolicitacoes } from './solicitacoes-api.js';
+import type {
+  AlunoAdministrativoDto,
+  SolicitacaoDto,
+} from './solicitacoes-api.js';
+import { obterEstatisticasGerais } from './relatorios-api.js';
+import type { EstatisticaMensalDto } from './relatorios-api.js';
 
 const statusNames: Record<string, string> = {
   ABERTA: 'Aberta',
@@ -25,62 +19,8 @@ const statusNames: Record<string, string> = {
 const dashboardChart = document.getElementById('chamadosPorMes');
 const recentActivities = document.getElementById('atividadesRecentes');
 const statusSummary = document.getElementById('statusResumo');
+const reportStatistics = document.getElementById('estatisticasRelatoriosDashboard');
 const dashboardMetrics = document.querySelectorAll<HTMLElement>('.cards .metric strong');
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
-function parseSolicitations(value: unknown): DashboardSolicitation[] {
-  if (!Array.isArray(value)) {
-    throw new Error('A API retornou uma lista de solicitações inválida.');
-  }
-
-  return value.map((row, index) => {
-    if (
-      !isRecord(row)
-      || typeof row.id_solicitacao !== 'number'
-      || !Number.isFinite(row.id_solicitacao)
-      || typeof row.motivo !== 'string'
-      || typeof row.status !== 'string'
-      || !(typeof row.criado_em === 'string' || row.criado_em === null)
-    ) {
-      throw new Error(`A solicitação ${index + 1} possui dados inválidos.`);
-    }
-
-    return {
-      id_solicitacao: row.id_solicitacao,
-      motivo: row.motivo,
-      status: row.status,
-      criado_em: row.criado_em,
-    };
-  });
-}
-
-function parseStudents(value: unknown): DashboardStudent[] {
-  if (!Array.isArray(value)) {
-    throw new Error('A API retornou uma lista de alunos inválida.');
-  }
-
-  return value.map((student, index) => {
-    if (
-      !isRecord(student)
-      || typeof student.matricula !== 'string'
-      || !(
-        student.nome === undefined
-        || student.nome === null
-        || typeof student.nome === 'string'
-      )
-    ) {
-      throw new Error(`O aluno ${index + 1} possui dados inválidos.`);
-    }
-
-    return {
-      matricula: student.matricula,
-      nome: student.nome,
-    };
-  });
-}
 
 function statusName(status: string): string {
   return statusNames[status] || status;
@@ -92,7 +32,7 @@ function formatDate(value: string | null): string {
   return Number.isNaN(date.getTime()) ? 'Data indisponível' : date.toLocaleDateString('pt-BR');
 }
 
-function setMetrics(rows: readonly DashboardSolicitation[]): void {
+function setMetrics(rows: readonly SolicitacaoDto[]): void {
   const count = (status: string) => rows.filter(row => row.status === status).length;
   const open = count('ABERTA');
   const inProgress = [
@@ -109,7 +49,7 @@ function setMetrics(rows: readonly DashboardSolicitation[]): void {
   });
 }
 
-function renderStatusSummary(rows: readonly DashboardSolicitation[]): void {
+function renderStatusSummary(rows: readonly SolicitacaoDto[]): void {
   if (!statusSummary) return;
 
   const count = (status: string) => rows.filter(row => row.status === status).length;
@@ -144,7 +84,7 @@ function renderStatusSummary(rows: readonly DashboardSolicitation[]): void {
   }
 }
 
-function renderMonthlyChart(rows: readonly DashboardSolicitation[]): void {
+function renderMonthlyChart(rows: readonly SolicitacaoDto[]): void {
   if (!dashboardChart) return;
 
   const now = new Date();
@@ -189,7 +129,7 @@ function renderMonthlyChart(rows: readonly DashboardSolicitation[]): void {
   dashboardChart.replaceChildren(...groups);
 }
 
-function renderRecentActivities(rows: readonly DashboardSolicitation[]): void {
+function renderRecentActivities(rows: readonly SolicitacaoDto[]): void {
   if (!recentActivities) return;
 
   const recent = [...rows]
@@ -214,7 +154,7 @@ function renderRecentActivities(rows: readonly DashboardSolicitation[]): void {
     const status = document.createElement('span');
 
     item.className = 'item';
-    description.textContent = `Solicitação #${row.id_solicitacao} — ${row.motivo}`;
+    description.textContent = `Solicitação ${row.id} — ${row.motivo}`;
     status.className = 'status';
     status.textContent = `${statusName(row.status)} · ${formatDate(row.criado_em)}`;
     item.append(description, status);
@@ -229,15 +169,17 @@ function errorText(error: unknown): string {
 }
 
 async function carregarResumoVisual(): Promise<void> {
-  if (!dashboardChart && !recentActivities && !statusSummary && !dashboardMetrics.length) return;
+  if (!dashboardChart && !recentActivities && !statusSummary && !dashboardMetrics.length && !reportStatistics) return;
   if (
     dashboardMetrics.length > 0
     && [...dashboardMetrics].every(metric => metric.closest('[hidden]') !== null)
     && (!recentActivities || recentActivities.closest('[hidden]') !== null)
+    && (!reportStatistics || reportStatistics.closest('[hidden]') !== null)
   ) return;
 
+  void carregarEstatisticasRelatorios();
   try {
-    const rows = parseSolicitations(await api<unknown>('/api/solicitacoes'));
+    const rows = await listarSolicitacoes();
     setMetrics(rows);
     renderStatusSummary(rows);
     renderMonthlyChart(rows);
@@ -250,6 +192,56 @@ async function carregarResumoVisual(): Promise<void> {
     if (statusSummary) statusSummary.textContent = message;
     const note = document.querySelector<HTMLElement>('.note');
     if (note) note.textContent = 'Os indicadores não foram atualizados.';
+  }
+}
+
+function renderMonthlyReportStatistics(
+  output: HTMLElement,
+  months: EstatisticaMensalDto[],
+): void {
+  if (months.length === 0) {
+    output.textContent = 'Ainda não há avaliações para exibir.';
+    return;
+  }
+
+  const fragment = document.createDocumentFragment();
+  months.forEach(month => {
+    const group = document.createElement('div');
+    const average = document.createElement('strong');
+    const bar = document.createElement('div');
+    const label = document.createElement('span');
+    const summary = document.createElement('small');
+    const averageText = month.media === null ? '—' : month.media.toFixed(2);
+    const height = month.media === null ? 0 : Math.round(month.media / 5 * 150);
+    const aspects = Object.entries(month.medias_aspectos)
+      .map(([name, value]) => `${name}: ${value === null ? '—' : value.toFixed(2)}`)
+      .join(' · ');
+
+    group.className = 'bar-group';
+    group.setAttribute('aria-label', `${month.mes}: média ${averageText} de 5`);
+    average.textContent = averageText;
+    bar.className = 'bar';
+    bar.style.height = `${height}px`;
+    label.textContent = month.mes;
+    summary.textContent = `${month.quantidade_relatorios} relatório(s)${aspects ? ` · ${aspects}` : ''}`;
+    group.append(average, bar, label, summary);
+    fragment.append(group);
+  });
+
+  output.replaceChildren(fragment);
+}
+
+async function carregarEstatisticasRelatorios(): Promise<void> {
+  if (!reportStatistics) return;
+  reportStatistics.textContent = 'Carregando estatísticas de relatórios...';
+  try {
+    const result = await obterEstatisticasGerais();
+    renderMonthlyReportStatistics(
+      reportStatistics,
+      result.estatisticas_mensais,
+    );
+  } catch (error) {
+    reportStatistics.textContent = `Não foi possível carregar as estatísticas: ${errorText(error)}`;
   }
 }
 
@@ -266,9 +258,9 @@ async function setupStudentDashboardSearch(): Promise<void> {
   if (!(searchStudentForm instanceof HTMLFormElement)
     || !(searchStudentInput instanceof HTMLInputElement)) return;
 
-  let students: DashboardStudent[];
+  let students: AlunoAdministrativoDto[];
   try {
-    students = parseStudents(await api<unknown>('/api/alunos'));
+    students = await listarAlunos();
   } catch (error) {
     if (searchStudentMessage) searchStudentMessage.textContent = errorText(error);
     return;
@@ -291,7 +283,7 @@ async function setupStudentDashboardSearch(): Promise<void> {
 
     const [student] = matches;
     if (student) {
-      window.location.assign(`estatisticas_aluno.html?matricula=${encodeURIComponent(student.matricula)}`);
+      window.location.assign(`estatisticas_aluno.html?alunoId=${encodeURIComponent(student.id)}`);
     }
   });
 }

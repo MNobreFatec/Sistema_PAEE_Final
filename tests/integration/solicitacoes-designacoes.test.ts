@@ -67,6 +67,11 @@ interface ReportResponse {
   avaliacoes: Record<string, { nota: number; comentario: string }>;
 }
 
+interface ReportPageResponse {
+  items: ReportResponse[];
+  next_cursor: string | null;
+}
+
 const enabled = process.env.RUN_DATABASE_INTEGRATION_TESTS === "1";
 
 function addDays(date: string, days: number): string {
@@ -266,6 +271,34 @@ test(
       const assistantTwoToken = await login("assistente-2", "ASSISTENTE");
       const studentOneToken = await login("aluno-1", "ALUNO");
       const studentTwoToken = await login("aluno-2", "ALUNO");
+
+      const studentListResponse = await fetch(
+        `${baseUrl}/api/v1/alunos`,
+        { headers: { Authorization: `Bearer ${coordinatorToken}` } },
+      );
+      assert.equal(studentListResponse.status, 200);
+      const listedStudents = (await studentListResponse.json()) as Array<{
+        id: string;
+        matricula: string;
+        nome: string;
+        categoria_funcional: string;
+        ativo: boolean;
+      }>;
+      assert.deepEqual(
+        listedStudents.find((student) => student.id === studentOne.alunoId),
+        {
+          id: studentOne.alunoId,
+          matricula: `${enrollmentPrefix}-1`,
+          nome: "Usuário sintético aluno-1",
+          categoria_funcional: "AUTISMO",
+          ativo: true,
+        },
+      );
+      const deniedStudentList = await fetch(
+        `${baseUrl}/api/v1/alunos`,
+        { headers: { Authorization: `Bearer ${assistantOneToken}` } },
+      );
+      assert.equal(deniedStudentList.status, 403);
 
       const feedbackSubmission = await fetch(
         `${baseUrl}/api/v1/feedback`,
@@ -563,17 +596,20 @@ test(
         { headers: { Authorization: `Bearer ${winnerToken}` } },
       );
       assert.equal(winnerReports.status, 200);
-      const winnerReportItems =
-        (await winnerReports.json()) as ReportResponse[];
-      assert.equal(winnerReportItems.length, 1);
-      assert.equal(winnerReportItems[0]?.id, createdReport.id);
+      const winnerReportPage =
+        (await winnerReports.json()) as ReportPageResponse;
+      assert.equal(winnerReportPage.items.length, 1);
+      assert.equal(winnerReportPage.items[0]?.id, createdReport.id);
 
       const loserReports = await fetch(
         `${baseUrl}/api/v1/relatorios`,
         { headers: { Authorization: `Bearer ${loserToken}` } },
       );
       assert.equal(loserReports.status, 200);
-      assert.deepEqual(await loserReports.json(), []);
+      assert.deepEqual(await loserReports.json(), {
+        items: [],
+        next_cursor: null,
+      });
 
       const reportWithoutEvaluations = await pool.query(
         `INSERT INTO public.relatorios
@@ -618,7 +654,7 @@ test(
       assert.deepEqual(statistics.estatisticas_mensais, [
         {
           mes: today.slice(0, 7),
-          quantidade_relatorios: 1,
+          quantidade_relatorios: 2,
           media: 4.5,
           medias_aspectos: {
             integracao_ambiente: 4,
@@ -646,7 +682,7 @@ test(
       assert.deepEqual(studentStatistics.estatisticas_mensais, [
         {
           mes: today.slice(0, 7),
-          quantidade_relatorios: 1,
+          quantidade_relatorios: 2,
           media: 4.5,
           medias_aspectos: {
             integracao_ambiente: 4,

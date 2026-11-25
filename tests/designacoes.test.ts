@@ -313,6 +313,56 @@ test("coordenação recebe IDs públicos e dados relacionados na listagem", asyn
   assert.match(queryText, /ORDER BY d\.criado_em DESC/);
 });
 
+test("listagem administrativa de alunos retorna IDs públicos e estado", async () => {
+  let queryText = "";
+  const repository = new DesignacaoRepository(
+    createDesignacaoPool(
+      async (text) => {
+        queryText = text;
+        return [
+          {
+            aluno_public_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            matricula: "PAEE-017",
+            aluno_nome: "Aluno de teste",
+            categoria_funcional: "AUTISMO",
+            ativo: true,
+          },
+          {
+            aluno_public_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+            matricula: "PAEE-018",
+            aluno_nome: "Aluna inativa",
+            categoria_funcional: "SURDO",
+            ativo: false,
+          },
+        ];
+      },
+      async () => {
+        throw new Error("Transação não esperada neste teste.");
+      },
+    ),
+  );
+
+  assert.deepEqual(await repository.listStudents(), [
+    {
+      id: "alu_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      matricula: "PAEE-017",
+      nome: "Aluno de teste",
+      categoriaFuncional: "AUTISMO",
+      ativo: true,
+    },
+    {
+      id: "alu_cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      matricula: "PAEE-018",
+      nome: "Aluna inativa",
+      categoriaFuncional: "SURDO",
+      ativo: false,
+    },
+  ]);
+  assert.match(queryText, /a\.public_id::text AS aluno_public_id/);
+  assert.match(queryText, /t\.codigo = 'ALUNO'/);
+  assert.match(queryText, /ORDER BY u\.nome, a\.matricula/);
+});
+
 test("listagem do assistente filtra pela identidade e pelo período ativo no SQL", async () => {
   let queryText = "";
   let queryValues: unknown[] | undefined;
@@ -365,6 +415,9 @@ test("serviço exige coordenação para criar e lista e valida novamente o perí
       };
     },
     async listAll() {
+      return [];
+    },
+    async listStudents() {
       return [];
     },
     async listActiveStudentsForAssistant() {
@@ -420,4 +473,12 @@ test("serviço exige coordenação para criar e lista e valida novamente o perí
       dataFim: null,
     },
   }]);
+
+  assert.throws(
+    () => service.listarAlunos({
+      id: "usr_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      perfil: "ALUNO",
+    }),
+    (error) => error instanceof ApiError && error.statusCode === 403,
+  );
 });

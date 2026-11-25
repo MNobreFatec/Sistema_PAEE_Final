@@ -29,3 +29,11 @@ export interface AlunoDesignado {
   nome: string;
   categoriaFuncional: string;
 }
+
+export interface AlunoAdministrativo {
+  id: string;
+  matricula: string;
+  nome: string;
+  categoriaFuncional: string;
+  ativo: boolean;
+}

@@ -106,5 +106,24 @@ export function createDesignacaoController(
     }
   };
 
-  return { criar, listar, listarAlunosDesignados };
+  const listarAlunos: DesignacaoHandler = async (_request, response, next) => {
+    try {
+      const items = await service.listarAlunos(
+        response.locals.authenticatedUser,
+      );
+      response.status(200).json(
+        items.map((item) => ({
+          id: item.id,
+          matricula: item.matricula,
+          nome: item.nome,
+          categoria_funcional: item.categoriaFuncional,
+          ativo: item.ativo,
+        })),
+      );
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  return { criar, listar, listarAlunos, listarAlunosDesignados };
 }

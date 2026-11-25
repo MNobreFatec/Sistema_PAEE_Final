@@ -88,8 +88,9 @@
      <form id="solicitacaoForm">
       <div class="form-grid">
        <div class="field">
-        <label for="matricula">Matrícula do aluno</label>
-        <input id="matricula" name="matricula" type="number" min="1" step="1" required>
+        <label for="matricula">Matrícula do perfil</label>
+        <input id="matricula" name="matricula" type="text" readonly aria-describedby="matriculaAjuda">
+        <small id="matriculaAjuda">Identidade obtida do perfil autenticado; não é enviada na solicitação.</small>
        </div>
        <div class="field full">
         <label for="motivo">Descrição do chamado</label>
@@ -156,7 +157,7 @@
         Todos os chamados
        </h3>
        <p class="muted">
-        Pesquise por n&uacute;mero, assunto ou setor.
+        Pesquise por ID, motivo ou aluno.
        </p>
       </div>
      </div>
@@ -168,13 +169,13 @@
        <option value>
         Todos os status
        </option>
-       <option value="Aberta">Aberta</option>
-       <option value="Em análise">Em análise</option>
-       <option value="Em preenchimento">Em preenchimento</option>
-       <option value="Aguardando assinaturas">Aguardando assinaturas</option>
-       <option value="Aprovada">Aprovada</option>
-       <option value="Concluída">Concluída</option>
-       <option value="Indeferida">Indeferida</option>
+       <option value="ABERTA">Aberta</option>
+       <option value="EM_ANALISE">Em análise</option>
+       <option value="EM_PREENCHIMENTO">Em preenchimento</option>
+       <option value="AGUARDANDO_ASSINATURAS">Aguardando assinaturas</option>
+       <option value="APROVADA">Aprovada</option>
+       <option value="CONCLUIDA">Concluída</option>
+       <option value="INDEFERIDA">Indeferida</option>
       </select>
      </div>
      <div class="table-wrap">
@@ -185,10 +186,10 @@
           N&uacute;mero
          </th>
          <th scope="col">
-          Assunto
+          Motivo
          </th>
          <th scope="col">
-          Setor
+          Aluno
          </th>
          <th scope="col">
           Data
