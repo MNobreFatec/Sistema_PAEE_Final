@@ -8,6 +8,17 @@ import {
   getAccessToken,
   setAccessToken,
 } from "../frontend/js/api.js";
+import {
+  atualizarStatusSolicitacao,
+  criarDesignacao,
+  criarSolicitacao,
+  listarAlunos,
+  listarDesignacoes,
+  listarHistoricoAluno,
+  listarSolicitacoes,
+  listarUsuarios,
+  obterSolicitacao,
+} from "../frontend/js/solicitacoes-api.js";
 
 function installBrowserGlobals() {
   const originalFetch = Object.getOwnPropertyDescriptor(globalThis, "fetch");
@@ -95,6 +106,74 @@ test("cliente usa a API versionada, mantém headers e envia bearer token", async
 
   assert.deepEqual(result, { ok: true });
   assert.equal(getAccessToken(), "token-de-teste");
+});
+
+test("módulo de solicitações usa rotas versionadas e payloads contratuais", async (context) => {
+  const browser = installBrowserGlobals();
+  context.after(browser.restore);
+  setAccessToken("token-de-teste");
+  const requests: Array<{
+    url: string;
+    method: string;
+    body: string | undefined;
+  }> = [];
+
+  globalThis.fetch = async (input, init) => {
+    requests.push({
+      url: String(input),
+      method: init?.method ?? "GET",
+      body: typeof init?.body === "string" ? init.body : undefined,
+    });
+    return new Response("[]", {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  await criarSolicitacao({ motivo: "Apoio nas atividades" });
+  await listarSolicitacoes();
+  await obterSolicitacao("sol_11111111-1111-4111-8111-111111111111");
+  await atualizarStatusSolicitacao(
+    "sol_11111111-1111-4111-8111-111111111111",
+    "EM_ANALISE",
+  );
+  await listarAlunos();
+  await listarUsuarios();
+  await listarHistoricoAluno("alu_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+  await criarDesignacao({
+    aluno_id: "alu_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    assistente_id: "usr_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    data_inicio: "2026-02-01",
+    data_fim: null,
+  });
+  await listarDesignacoes();
+
+  assert.deepEqual(
+    requests.map(({ url, method }) => [url, method]),
+    [
+      ["/api/v1/solicitacoes", "POST"],
+      ["/api/v1/solicitacoes", "GET"],
+      ["/api/v1/solicitacoes/sol_11111111-1111-4111-8111-111111111111", "GET"],
+      ["/api/v1/solicitacoes/sol_11111111-1111-4111-8111-111111111111/status", "PATCH"],
+      ["/api/v1/alunos", "GET"],
+      ["/api/v1/usuarios", "GET"],
+      ["/api/v1/alunos/alu_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/historico", "GET"],
+      ["/api/v1/designacoes", "POST"],
+      ["/api/v1/designacoes", "GET"],
+    ],
+  );
+  assert.deepEqual(JSON.parse(requests[0]?.body ?? "null"), {
+    motivo: "Apoio nas atividades",
+  });
+  assert.deepEqual(JSON.parse(requests[3]?.body ?? "null"), {
+    status: "EM_ANALISE",
+  });
+  assert.deepEqual(JSON.parse(requests[7]?.body ?? "null"), {
+    aluno_id: "alu_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    assistente_id: "usr_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    data_inicio: "2026-02-01",
+    data_fim: null,
+  });
 });
 
 test("cliente não define Content-Type em FormData", async (context) => {

@@ -123,6 +123,9 @@ async function startApp(auth: AuthService): Promise<{
     async listar() {
       return [];
     },
+    async listarAlunos() {
+      return [];
+    },
     async listarAlunosDesignados() {
       return [];
     },

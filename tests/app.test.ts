@@ -34,6 +34,7 @@ let designacaoCreateActorId: string | undefined;
 let designacaoCreateAlunoId: string | undefined;
 let designacaoCreateAssistenteId: string | undefined;
 let designacaoListCalls = 0;
+let studentListCalls = 0;
 let assignedStudentsCalls = 0;
 let assignedStudentsActorId: string | undefined;
 let formularioReadCalls = 0;
@@ -140,6 +141,16 @@ const designacoes: DesignacaoServicePort = {
   async listar() {
     designacaoListCalls += 1;
     return [];
+  },
+  async listarAlunos() {
+    studentListCalls += 1;
+    return [{
+      id: designacaoAlunoId,
+      matricula: "PAEE-017",
+      nome: "Aluno de teste",
+      categoriaFuncional: "AUTISMO",
+      ativo: true,
+    }];
   },
   async listarAlunosDesignados(ator) {
     assignedStudentsCalls += 1;
@@ -965,6 +976,25 @@ test("GET /designacoes é administrativo e alunos-designados usa o assistente au
   assert.equal(list.status, 200);
   assert.deepEqual(await list.json(), []);
   assert.equal(designacaoListCalls, 1);
+
+  const deniedStudents = await fetch(`${baseUrl}/api/v1/alunos`, {
+    headers: { Authorization: "Bearer aluno-token" },
+  });
+  assert.equal(deniedStudents.status, 403);
+  assert.equal(studentListCalls, 0);
+
+  const students = await fetch(`${baseUrl}/api/v1/alunos`, {
+    headers: { Authorization: "Bearer coordenador-token" },
+  });
+  assert.equal(students.status, 200);
+  assert.deepEqual(await students.json(), [{
+    id: designacaoAlunoId,
+    matricula: "PAEE-017",
+    nome: "Aluno de teste",
+    categoria_funcional: "AUTISMO",
+    ativo: true,
+  }]);
+  assert.equal(studentListCalls, 1);
 
   const deniedAssignedStudents = await fetch(
     `${baseUrl}/api/v1/alunos-designados`,
