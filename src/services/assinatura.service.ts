@@ -15,7 +15,6 @@ export interface AssinaturaServicePort {
     formularioId: string,
     actor: AssinaturaAtor,
   ): Promise<AssinaturaFormulario>;
-  aprovar(formularioId: string, coordinatorId: string): Promise<void>;
 }
 
 export class AssinaturaService implements AssinaturaServicePort {
@@ -30,9 +29,5 @@ export class AssinaturaService implements AssinaturaServicePort {
     }
 
     return this.repository.assinar(formularioId, actor);
-  }
-
-  aprovar(formularioId: string, coordinatorId: string): Promise<void> {
-    return this.repository.aprovar(formularioId, coordinatorId);
   }
 }

@@ -14,6 +14,7 @@ import { UsuarioRepository } from "./repositories/usuario.repository.js";
 import { AuthService } from "./services/auth.service.js";
 import { AnexoService } from "./services/anexo.service.js";
 import { RelatorioService } from "./services/relatorio.service.js";
+import { RelatorioArquivoService } from "./services/relatorio-arquivo.service.js";
 import { EstatisticaService } from "./services/estatistica.service.js";
 import { FeedbackService } from "./services/feedback.service.js";
 import { AssinaturaService } from "./services/assinatura.service.js";
@@ -61,6 +62,11 @@ const anexosSolicitacao = new SolicitacaoAnexoService(
   env.SUPABASE_STORAGE_BUCKET,
 );
 const relatorios = new RelatorioService(relatoriosRepository);
+const relatorioArquivos = new RelatorioArquivoService(
+  storage,
+  relatoriosRepository,
+  env.SUPABASE_STORAGE_BUCKET,
+);
 const estatisticas = new EstatisticaService(estatisticasRepository);
 const feedbacks = new FeedbackService(feedbacksRepository);
 const userService = new UsuarioService(users);
@@ -74,6 +80,7 @@ const app = createApp({
   formularios,
   anexos,
   relatorios,
+  relatorioArquivos,
   estatisticas,
   feedbacks,
 });

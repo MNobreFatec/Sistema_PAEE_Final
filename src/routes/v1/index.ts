@@ -8,6 +8,7 @@ import type { SolicitacaoAnexoServicePort } from "../../services/solicitacao-ane
 import type { FormularioServicePort } from "../../services/formulario.service.js";
 import type { AnexoServicePort } from "../../services/anexo.service.js";
 import type { RelatorioServicePort } from "../../services/relatorio.service.js";
+import type { RelatorioArquivoServicePort } from "../../services/relatorio-arquivo.service.js";
 import type { EstatisticaServicePort } from "../../services/estatistica.service.js";
 import type { FeedbackServicePort } from "../../services/feedback.service.js";
 import type { UsuarioService } from "../../services/usuario.service.js";
@@ -43,6 +44,7 @@ export function createApiV1Router(
   formularios: FormularioServicePort,
   anexos: AnexoServicePort,
   relatorios: RelatorioServicePort,
+  relatorioArquivos: RelatorioArquivoServicePort,
   estatisticas: EstatisticaServicePort,
   feedbacks: FeedbackServicePort,
 ) {
@@ -55,7 +57,7 @@ export function createApiV1Router(
   router.use(createDesignacaoRouter(designacoes, auth));
   router.use(createFormularioRouter(formularios, auth));
   router.use(createAnexoRouter(anexos, auth));
-  router.use(createRelatorioRouter(relatorios, auth));
+  router.use(createRelatorioRouter(relatorios, relatorioArquivos, auth));
   router.use(createEstatisticaRouter(estatisticas, auth));
   router.use(createFeedbackRouter(feedbacks, auth));
   router.get(

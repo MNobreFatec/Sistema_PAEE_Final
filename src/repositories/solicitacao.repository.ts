@@ -669,9 +669,9 @@ export class SolicitacaoRepository implements SolicitacaoStore {
     const updatedSolicitation =
       await client.query<SolicitacaoAtualizadaRow>(
         `UPDATE public.solicitacoes
-         SET status = $1,
+             SET status = $1::varchar,
              documentacao_encerrada_em = CASE
-               WHEN $1 = 'EM_PREENCHIMENTO'
+                   WHEN $1::varchar = 'EM_PREENCHIMENTO'
                  THEN COALESCE(documentacao_encerrada_em, NOW())
                ELSE documentacao_encerrada_em
              END,

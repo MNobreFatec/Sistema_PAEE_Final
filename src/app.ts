@@ -9,6 +9,7 @@ import type { SolicitacaoAnexoServicePort } from "./services/solicitacao-anexo.s
 import type { FormularioServicePort } from "./services/formulario.service.js";
 import type { AnexoServicePort } from "./services/anexo.service.js";
 import type { RelatorioServicePort } from "./services/relatorio.service.js";
+import type { RelatorioArquivoServicePort } from "./services/relatorio-arquivo.service.js";
 import type { EstatisticaServicePort } from "./services/estatistica.service.js";
 import type { FeedbackServicePort } from "./services/feedback.service.js";
 import type { UsuarioService } from "./services/usuario.service.js";
@@ -36,6 +37,7 @@ export interface AppDependencies {
   formularios: FormularioServicePort;
   anexos: AnexoServicePort;
   relatorios: RelatorioServicePort;
+  relatorioArquivos: RelatorioArquivoServicePort;
   estatisticas: EstatisticaServicePort;
   feedbacks: FeedbackServicePort;
 }
@@ -55,6 +57,7 @@ export function createApp(dependencies: AppDependencies) {
       dependencies.formularios,
       dependencies.anexos,
       dependencies.relatorios,
+      dependencies.relatorioArquivos,
       dependencies.estatisticas,
       dependencies.feedbacks,
     ),

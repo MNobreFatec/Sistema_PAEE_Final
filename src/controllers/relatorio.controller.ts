@@ -21,8 +21,6 @@ function toResponse(relatorio: Relatorio) {
     designacao_id: relatorio.designacaoId,
     categoria_funcional: relatorio.categoriaFuncional,
     data_relatorio: relatorio.dataRelatorio,
-    data_inicio: relatorio.dataInicio,
-    data_fim: relatorio.dataFim,
     materia: relatorio.materia,
     titulo: relatorio.titulo,
     tipo: relatorio.tipo,
@@ -31,6 +29,10 @@ function toResponse(relatorio: Relatorio) {
     situacao: relatorio.situacao,
     status_envio: relatorio.statusEnvio,
     enviado_em: relatorio.enviadoEm,
+    coordenador_id: relatorio.coordenadorRevisorId,
+    coordenador_revisou_em: relatorio.coordenadorRevisouEm,
+    parecer_coordenacao: relatorio.parecerCoordenacao,
+    assistente_assinou_em: relatorio.assistenteAssinouEm,
     criado_em: relatorio.criadoEm,
     avaliacoes: Object.fromEntries(
       relatorio.avaliacoes.map((avaliacao) => [
@@ -101,5 +103,30 @@ export function createRelatorioController(
     }
   };
 
-  return { criar, atualizar, enviar, listar };
+  const revisar: RelatorioHandler = async (request, response, next) => {
+    try {
+      const relatorio = await service.revisar(
+        response.locals.authenticatedUser,
+        typeof request.params.id === "string" ? request.params.id : "",
+        request.body,
+      );
+      response.status(200).json(toResponse(relatorio));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  const finalizar: RelatorioHandler = async (request, response, next) => {
+    try {
+      const relatorio = await service.finalizar(
+        response.locals.authenticatedUser,
+        typeof request.params.id === "string" ? request.params.id : "",
+      );
+      response.status(200).json(toResponse(relatorio));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  return { criar, atualizar, enviar, revisar, finalizar, listar };
 }
