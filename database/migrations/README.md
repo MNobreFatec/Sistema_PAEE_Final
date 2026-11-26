@@ -13,8 +13,10 @@ Não usar credenciais reais ou dados institucionais neste ambiente.
 3. Revisar as migrations numeradas e compará-las com
    `database/schema/data-model.md`.
 4. Executar `001_initial_schema.sql`, `002_troca_senha_obrigatoria.sql`,
-   `003_cursor_pagination_indexes.sql`, `004_solicitacao_anexos.sql` e
-   `005_designacoes_encerramento.sql`, `006_relatorios_rascunho_envio.sql`,
+   `003_cursor_pagination_indexes.sql`, `004_solicitacao_anexos.sql`,
+   `005_designacoes_encerramento.sql`, `006_relatorios_rascunho_envio.sql` e
+   `007_relatorios_revisao_assinatura.sql` e
+   `008_relatorio_assinatura_arquivo.sql`,
    nessa ordem, pelo SQL Editor ou pelo
    mecanismo de migrations escolhido pela equipe.
 5. Conferir tabelas, foreign keys, índices, constraints, seeds, RLS e revogação
@@ -29,7 +31,7 @@ troca no primeiro acesso.
 
 ## Provisionamento do Storage privado
 
-Os anexos de formulários e solicitações usam `paee-documentos` como bucket
+Os anexos de formulários, solicitações e relatórios usam `paee-documentos` como bucket
 padrão, mas migrations SQL não criam o bucket. No projeto Supabase de
 desenvolvimento, crie-o pelo painel de Storage com estas opções:
 
@@ -57,13 +59,20 @@ público como procedimento de recuperação.
 ## Próximas alterações
 
 - Não editar uma migration já aplicada em ambiente compartilhado.
-- Ambientes que já aplicaram as migrations `001` a `003` devem aplicar somente
-  `004_solicitacao_anexos.sql` e `005_designacoes_encerramento.sql`; não
-  reaplicar migrations anteriores.
-- Ambientes que já aplicaram as migrations `001` a `004` devem aplicar somente
-  `005_designacoes_encerramento.sql`.
-- Ambientes que já aplicaram as migrations `001` a `005` devem aplicar somente
-  `006_relatorios_rascunho_envio.sql`.
+- Ambientes que já aplicaram as migrations `001` a `007` devem aplicar somente
+  `008_relatorio_assinatura_arquivo.sql`; não reaplicar migrations anteriores.
+- Ambientes que aplicaram as migrations `001` a `006` devem aplicar
+  `007_relatorios_revisao_assinatura.sql` e
+  `008_relatorio_assinatura_arquivo.sql`, nessa ordem.
+- Ambientes que já aplicaram as migrations `001` a `006` devem aplicar somente
+  `007_relatorios_revisao_assinatura.sql`; não reaplicar migrations anteriores.
+- Ambientes que já aplicaram as migrations `001` a `005` devem aplicar
+  `006_relatorios_rascunho_envio.sql` e depois
+  `007_relatorios_revisao_assinatura.sql` e
+  `008_relatorio_assinatura_arquivo.sql`.
+- Ambientes que aplicaram apenas parte das migrations devem continuar da
+  próxima versão pendente, em ordem numérica, sem reaplicar arquivos já
+  aplicados.
 - Criar um novo arquivo numerado para cada alteração posterior.
 - Alterações manuais no painel devem virar migration revisada no repositório.
 - Testar toda alteração em banco descartável antes de aplicar em ambiente compartilhado.
@@ -131,21 +140,21 @@ Antes da primeira aplicação real no ambiente isolado:
 
 1. Confirme o nome do projeto Supabase.
 2. Confirme que o banco está vazio e separado de dados reais.
-3. Aplique as migrations de `001` a `006` em ordem. Se as migrations `001` a
-   `003` já foram aplicadas, aplique somente `004_solicitacao_anexos.sql` e
-   `005_designacoes_encerramento.sql` e `006_relatorios_rascunho_envio.sql`.
-   Se `001` a `004` já foram aplicadas, aplique somente `005_designacoes_encerramento.sql`
-   e `006_relatorios_rascunho_envio.sql`. Se `001` a `005` já foram aplicadas,
-   aplique somente `006_relatorios_rascunho_envio.sql`.
+3. Aplique migrations pendentes em ordem, até
+   `008_relatorio_assinatura_arquivo.sql`. Se `001` a `007` já foram
+   aplicadas, aplique somente `008_relatorio_assinatura_arquivo.sql`.
 4. Confira tabelas, colunas, tipos, FKs, índices, constraints, seeds, RLS e
    revogações das roles `anon` e `authenticated`.
 5. Execute o teste integrado com a variável opt-in.
 6. Inicie o servidor e confirme `/health` com `200` e `/health/ready`.
 7. Registre apenas a versão da migration, ambiente e resultado observado.
 
-### Evidência desta entrega
+### Evidência da revisão e assinatura de relatórios
 
-O teste opt-in não comprova conexão real nem aplicação de migrations. Aplique
-`004_solicitacao_anexos.sql` somente em um projeto Supabase de desenvolvimento
-isolado e confirme a presença de `documentacao_encerrada_em` e
-`anexos_solicitacao` antes de executar a integração.
+O fluxo HTTP integrado de revisão e assinatura depende das migrations
+`007_relatorios_revisao_assinatura.sql` e
+`008_relatorio_assinatura_arquivo.sql`, aplicadas em um projeto Supabase de
+desenvolvimento isolado. A migration 008 registra no relatório o PDF privado
+mais recente, seu remetente e a etapa em que foi anexado. A coordenação e o
+assistente autor devem anexar seus próprios PDFs antes de assinar; a segunda
+versão substitui a primeira e fica disponível no histórico do aluno.
