@@ -272,16 +272,6 @@ export async function assinarFormulario(
   };
 }
 
-export async function aprovarFormulario(
-  formularioId: string,
-): Promise<FormularioDetalhe> {
-  const value: unknown = await apiRequest(
-    `/formularios/${encodeURIComponent(formularioId)}/aprovacao`,
-    { method: "POST" },
-  );
-  return parseFormulario(value);
-}
-
 export async function enviarAnexoFormulario(
   formularioId: string,
   file: File,

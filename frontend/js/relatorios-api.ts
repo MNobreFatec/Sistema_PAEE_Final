@@ -1,4 +1,4 @@
-import { ApiClientError, apiRequest } from "./api.js";
+import { ApiClientError, apiRequest, apiRequestBlob } from "./api.js";
 
 export const TIPOS_RELATORIO = [
   "Atendimentos",
@@ -16,7 +16,11 @@ export const SITUACOES_RELATORIO = [
 ] as const;
 
 export type SituacaoRelatorio = (typeof SITUACOES_RELATORIO)[number];
-export type StatusEnvioRelatorio = "RASCUNHO" | "ENVIADO_COORDENACAO";
+export type StatusEnvioRelatorio =
+  | "RASCUNHO"
+  | "ENVIADO_COORDENACAO"
+  | "AGUARDANDO_ASSINATURA_ASSISTENTE"
+  | "FINALIZADO";
 
 const ASPECTOS_RELATORIO = [
   "adaptacao_ambiente",
@@ -37,8 +41,6 @@ export interface RelatorioDto {
   aluno_id: string;
   categoria_funcional: string;
   data_relatorio: string;
-  data_inicio: string;
-  data_fim: string;
   materia: string;
   titulo: string;
   tipo: TipoRelatorio;
@@ -47,15 +49,36 @@ export interface RelatorioDto {
   situacao: SituacaoRelatorio;
   status_envio: StatusEnvioRelatorio;
   enviado_em: string | null;
+  coordenador_id: string | null;
+  coordenador_revisou_em: string | null;
+  parecer_coordenacao: string | null;
+  assistente_assinou_em: string | null;
   criado_em: string;
   avaliacoes: Record<string, AvaliacaoRelatorioDto>;
+}
+
+export interface AnexoRelatorioDto {
+  nome: string;
+  tamanho_bytes: number;
+  enviado_em: string;
+  etapa: Extract<
+    StatusEnvioRelatorio,
+    | "RASCUNHO"
+    | "ENVIADO_COORDENACAO"
+    | "AGUARDANDO_ASSINATURA_ASSISTENTE"
+  >;
+}
+
+export interface RelatorioHistoricoDto {
+  id: string;
+  titulo: string;
+  data_relatorio: string;
+  anexo: AnexoRelatorioDto;
 }
 
 export interface CriarRelatorioInput {
   aluno_id: string;
   data_relatorio: string;
-  data_inicio: string;
-  data_fim: string;
   materia: string;
   titulo: string;
   tipo: "Acompanhamento";
@@ -123,7 +146,14 @@ function isSituacao(value: unknown): value is SituacaoRelatorio {
 }
 
 function isStatusEnvio(value: unknown): value is StatusEnvioRelatorio {
-  return value === "RASCUNHO" || value === "ENVIADO_COORDENACAO";
+  return value === "RASCUNHO" ||
+    value === "ENVIADO_COORDENACAO" ||
+    value === "AGUARDANDO_ASSINATURA_ASSISTENTE" ||
+    value === "FINALIZADO";
+}
+
+function isNullableText(value: unknown): value is string | null {
+  return value === null || isText(value);
 }
 
 function parseAvaliacao(value: unknown): AvaliacaoRelatorioDto {
@@ -165,6 +195,28 @@ function parseAvaliacoes(value: unknown): Record<string, AvaliacaoRelatorioDto> 
   );
 }
 
+function parseAnexoRelatorio(value: unknown): AnexoRelatorioDto {
+  if (
+    !isRecord(value) ||
+    !isNonEmptyText(value.nome) ||
+    typeof value.tamanho_bytes !== "number" ||
+    !Number.isSafeInteger(value.tamanho_bytes) ||
+    value.tamanho_bytes <= 0 ||
+    !isNonEmptyText(value.enviado_em) ||
+    (value.etapa !== "RASCUNHO" &&
+      value.etapa !== "ENVIADO_COORDENACAO" &&
+      value.etapa !== "AGUARDANDO_ASSINATURA_ASSISTENTE")
+  ) {
+    return invalidResponse();
+  }
+  return {
+    nome: value.nome,
+    tamanho_bytes: value.tamanho_bytes,
+    enviado_em: value.enviado_em,
+    etapa: value.etapa,
+  };
+}
+
 function parseRelatorio(value: unknown): RelatorioDto {
   if (
     !isRecord(value) ||
@@ -172,8 +224,6 @@ function parseRelatorio(value: unknown): RelatorioDto {
     !isNonEmptyText(value.aluno_id) ||
     !isNonEmptyText(value.categoria_funcional) ||
     !isNonEmptyText(value.data_relatorio) ||
-    !isNonEmptyText(value.data_inicio) ||
-    !isNonEmptyText(value.data_fim) ||
     !isNonEmptyText(value.materia) ||
     !isNonEmptyText(value.titulo) ||
     !isTipo(value.tipo) ||
@@ -182,6 +232,10 @@ function parseRelatorio(value: unknown): RelatorioDto {
     !isSituacao(value.situacao) ||
     !isStatusEnvio(value.status_envio) ||
     !(value.enviado_em === null || isNonEmptyText(value.enviado_em)) ||
+    !isNullableText(value.coordenador_id) ||
+    !(value.coordenador_revisou_em === null || isNonEmptyText(value.coordenador_revisou_em)) ||
+    !isNullableText(value.parecer_coordenacao) ||
+    !(value.assistente_assinou_em === null || isNonEmptyText(value.assistente_assinou_em)) ||
     !isNonEmptyText(value.criado_em)
   ) {
     return invalidResponse();
@@ -192,8 +246,6 @@ function parseRelatorio(value: unknown): RelatorioDto {
     aluno_id: value.aluno_id,
     categoria_funcional: value.categoria_funcional,
     data_relatorio: value.data_relatorio,
-    data_inicio: value.data_inicio,
-    data_fim: value.data_fim,
     materia: value.materia,
     titulo: value.titulo,
     tipo: value.tipo,
@@ -202,6 +254,10 @@ function parseRelatorio(value: unknown): RelatorioDto {
     situacao: value.situacao,
     status_envio: value.status_envio,
     enviado_em: value.enviado_em,
+    coordenador_id: value.coordenador_id,
+    coordenador_revisou_em: value.coordenador_revisou_em,
+    parecer_coordenacao: value.parecer_coordenacao,
+    assistente_assinou_em: value.assistente_assinou_em,
     criado_em: value.criado_em,
     avaliacoes: parseAvaliacoes(value.avaliacoes),
   };
@@ -320,9 +376,6 @@ function assertCreateInput(input: CriarRelatorioInput): void {
   if (
     !/^alu_[0-9a-f-]{36}$/i.test(input.aluno_id) ||
     !/^\d{4}-\d{2}-\d{2}$/.test(input.data_relatorio) ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(input.data_inicio) ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(input.data_fim) ||
-    input.data_fim < input.data_inicio ||
     !input.materia.trim() ||
     input.materia.length > 120 ||
     !input.titulo.trim() ||
@@ -391,6 +444,89 @@ export async function enviarRelatorio(id: string): Promise<RelatorioDto> {
     { method: "POST" },
   );
   return parseRelatorio(value);
+}
+
+export async function revisarRelatorio(
+  id: string,
+  input: { decisao: "ASSINAR" | "REJEITAR"; parecer?: string },
+): Promise<RelatorioDto> {
+  if (
+    (input.decisao !== "ASSINAR" && input.decisao !== "REJEITAR") ||
+    (input.parecer !== undefined && input.parecer.length > 2000) ||
+    (input.decisao === "REJEITAR" && !input.parecer?.trim())
+  ) {
+    throw new TypeError("A decisão de revisão do relatório é inválida.");
+  }
+  const value: unknown = await apiRequest(
+    `/relatorios/${encodeURIComponent(id)}/revisao`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+  return parseRelatorio(value);
+}
+
+export async function finalizarRelatorio(id: string): Promise<RelatorioDto> {
+  const value: unknown = await apiRequest(
+    `/relatorios/${encodeURIComponent(id)}/finalizar`,
+    { method: "POST" },
+  );
+  return parseRelatorio(value);
+}
+
+export async function obterAnexoRelatorio(
+  id: string,
+): Promise<AnexoRelatorioDto | null> {
+  const value: unknown = await apiRequest(
+    `/relatorios/${encodeURIComponent(id)}/anexo`,
+  );
+  if (!isRecord(value) || !("anexo" in value)) return invalidResponse();
+  return value.anexo === null ? null : parseAnexoRelatorio(value.anexo);
+}
+
+export async function enviarAnexoRelatorio(
+  id: string,
+  file: File,
+): Promise<AnexoRelatorioDto> {
+  const form = new FormData();
+  form.append("arquivo", file);
+  const value: unknown = await apiRequest(
+    `/relatorios/${encodeURIComponent(id)}/anexo`,
+    { method: "POST", body: form },
+  );
+  return parseAnexoRelatorio(value);
+}
+
+export function baixarAnexoRelatorio(id: string): Promise<Blob> {
+  return apiRequestBlob(
+    `/relatorios/${encodeURIComponent(id)}/anexo/arquivo`,
+  );
+}
+
+export async function listarRelatoriosHistoricoAluno(
+  alunoId: string,
+): Promise<RelatorioHistoricoDto[]> {
+  const value: unknown = await apiRequest(
+    `/relatorios/historico/${encodeURIComponent(alunoId)}`,
+  );
+  if (!Array.isArray(value)) return invalidResponse();
+  return value.map((item): RelatorioHistoricoDto => {
+    if (
+      !isRecord(item) ||
+      !isNonEmptyText(item.id) ||
+      !isNonEmptyText(item.titulo) ||
+      !isNonEmptyText(item.data_relatorio)
+    ) {
+      return invalidResponse();
+    }
+    return {
+      id: item.id,
+      titulo: item.titulo,
+      data_relatorio: item.data_relatorio,
+      anexo: parseAnexoRelatorio(item.anexo),
+    };
+  });
 }
 
 export async function listarRelatorios(options: {

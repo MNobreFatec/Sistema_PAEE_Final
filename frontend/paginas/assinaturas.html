@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta content="width=device-width,initial-scale=1" name="viewport">
   <title>
-   Assinaturas e aprovação | PAEE
+   Assinaturas e revisões | PAEE
   </title>
   <link href="../css/style.css" rel="stylesheet">
   <link href="../css/telas.css" rel="stylesheet">
@@ -43,7 +43,7 @@
       <span class="symbol">
        ▤
       </span>
-      Criar relat&oacute;rio
+      Relat&oacute;rios
      </a>
      <a href="lista_chamados.html">
       <span class="symbol">
@@ -71,21 +71,26 @@
     <div class="top">
      <div>
       <h1>
-       Assinaturas e aprovação
+       Assinaturas e revisões
       </h1>
-      <p>
-       Consulte e acompanhe as solicita&ccedil;&otilde;es registradas.
-      </p>
+      <p>Imprima o acompanhamento, anexe o PDF assinado em cada etapa e conclua o fluxo.</p>
      </div>
      <div class="date" id="date">
      </div>
     </div>
-    <section class="panel"><h3>Assinatura digital do perfil autenticado</h3><p class="muted">A coordenação assina primeiro. Depois, somente o assistente autor com designação vigente pode assinar.</p><form id="assinaturaForm"><div class="form-grid">
-    <div class="field"><label for="formulario">Formulário selecionado</label><input id="formulario" name="id_formulario" type="text" readonly required></div>
-    <div class="field full"><button type="submit">Assinar como perfil autenticado</button><p class="message" role="status"></p></div></div></form><button id="aprovarFormulario" type="button" data-role-only="COORDENADOR">Finalizar após as duas assinaturas</button><button id="baixarAnexo" type="button">Baixar PDF do formulário selecionado</button><p class="message" id="aprovacaoMensagem" role="status"></p></section>
+    <section class="panel"><h3>Assinatura digital de relatórios</h3><p class="muted">Imprima o acompanhamento e anexe o PDF assinado para liberar a assinatura. A coordenação assina primeiro; o assistente anexa a versão final e encerra o processo.</p><form id="relatorioAssinaturaForm"><div class="form-grid">
+    <div class="field"><label for="relatorioSelecionado">Relatório para assinatura</label><select id="relatorioSelecionado" required disabled><option value="">Carregando relatórios...</option></select><button id="atualizarRelatoriosAssinatura" type="button" class="btn secondary">Atualizar relatórios</button></div>
+    <div id="relatorioAssinaturaDetalhes" class="field full" aria-live="polite">Carregando relatórios...</div>
+    <div class="field full"><button id="assinarRelatorioSelecionado" type="submit" disabled>Assinar relatório</button><p class="message" id="relatorioAssinaturaMensagem" role="status"></p></div>
+    </div></form><section id="relatorioImpressao" class="report-print" hidden aria-hidden="true"></section></section>
+    <section class="panel"><h3>Assinatura de formulários de solicitação PAEE</h3><p class="muted">O PDF assinado é opcional e substitui o arquivo anterior.</p><form id="assinaturaForm"><div class="form-grid">
+    <div class="field"><label for="formulario">Formulário de solicitação PAEE</label><select id="formulario" name="id_formulario" required disabled><option value="">Carregando formulários...</option></select><button id="atualizarFormularios" type="button" class="btn secondary">Atualizar lista</button></div>
+    <div class="field full"><button id="assinarFormulario" type="submit">Assinar formulário</button><p class="message" role="status"></p></div>
+    <div class="field"><label for="arquivoPdf">PDF assinado (opcional)</label><input id="arquivoPdf" type="file" accept="application/pdf,.pdf"></div>
+    <div class="field full"><button id="enviarAnexo" type="button">Enviar/substituir PDF</button><button id="baixarAnexo" type="button">Baixar PDF atual</button><p class="message" id="anexoMensagem" role="status"></p></div>
+    </div></form></section>
+    <section class="panel"><h3>Relatórios para assinatura</h3><p class="muted">O assistente envia o rascunho à coordenação; após as duas assinaturas e os respectivos PDFs, o processo é encerrado.</p><div id="relatoriosAssinaturaResultado" class="table-wrap" aria-live="polite">Carregando relatórios...</div></section>
     <section class="panel"><h3>Formulários cadastrados</h3><p class="muted">Selecione um formulário para consultar seus dados e realizar as operações permitidas.</p><div id="formulariosResultado" class="table-wrap" aria-live="polite">Carregando formulários...</div><div id="formularioDetalhes" aria-live="polite"></div></section>
-    <section class="panel" data-role-only="ASSISTENTE"><h3>Preencher seção do formulário atribuído</h3><p class="muted">O servidor valida se o aspecto pertence à categoria do aluno.</p><form id="secaoForm"><div class="form-grid"><div class="field"><label for="secaoFormularioId">Formulário selecionado</label><input id="secaoFormularioId" type="text" readonly required></div><div class="field"><label for="nomeSecao">Aspecto avaliado</label><select id="nomeSecao" required><option value="">Selecione um aspecto</option><option value="adaptacao_ambiente">Adaptação ao ambiente</option><option value="ferramentas_auxilio">Ferramentas de auxílio</option><option value="socializacao">Socialização</option><option value="integracao_ambiente">Integração ao ambiente</option><option value="compreensao_conteudo">Compreensão do conteúdo</option><option value="comportamento_sala">Comportamento em sala</option></select></div><div class="field"><label for="notaSecao">Nota (1 a 5)</label><select id="notaSecao" required><option value="">Selecione uma nota</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></div><div class="field full"><label for="conteudoSecao">Comentário do atendimento</label><textarea id="conteudoSecao" maxlength="2000" required></textarea></div><div class="field full"><button type="submit">Salvar seção</button><p class="message" role="status"></p></div></div></form></section>
-    <section class="panel"><h3>Anexo PDF privado</h3><p class="muted">Opcional. Envie o PDF original antes das assinaturas ou, após assinar, substitua-o pelo PDF assinado do seu perfil. Cada envio substitui o arquivo anterior; enquanto as assinaturas estão em andamento, somente o último perfil que assinou pode atualizar o PDF. Limite de 10 MiB e acesso somente pela API autenticada.</p><form id="anexoForm"><div class="form-grid"><div class="field"><label for="anexoFormularioId">Formulário selecionado</label><input id="anexoFormularioId" type="text" readonly required></div><div class="field"><label for="arquivoPdf">Arquivo PDF (opcional)</label><input id="arquivoPdf" type="file" accept="application/pdf,.pdf"></div><div class="field full"><button type="submit">Enviar/substituir PDF</button><p class="message" role="status"></p></div></div></form></section>
    </main>
   </div>
   <script type="module" src="../js/telas.ts">
