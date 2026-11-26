@@ -1,16 +1,21 @@
 import { ApiClientError, clearSession } from './api';
 import {
   atualizarStatusSolicitacao,
+  baixarAnexoSolicitacao,
   criarDesignacao,
+  encerrarDesignacao,
   criarSolicitacao,
+  enviarAnexosSolicitacao,
   listarAlunos,
   listarAlunosDesignados,
   listarDesignacoes,
   listarHistoricoAluno,
+  listarAnexosSolicitacao,
   listarSolicitacoes,
   listarUsuarios,
   isStatusSolicitacao,
   obterSolicitacao,
+  removerAnexoSolicitacao,
 } from './solicitacoes-api.js';
 import type {
   AlunoAdministrativoDto,
@@ -18,15 +23,23 @@ import type {
   StatusSolicitacao,
 } from './solicitacoes-api.js';
 import {
+  atualizarRelatorio,
   criarRelatorio,
+  enviarRelatorio,
+  finalizarRelatorio,
+  baixarAnexoRelatorio,
+  enviarAnexoRelatorio,
   listarRelatorios,
+  listarRelatoriosHistoricoAluno,
+  obterAnexoRelatorio,
   obterEstatisticasAluno,
+  revisarRelatorio,
 } from './relatorios-api.js';
 import type {
+  AnexoRelatorioDto,
   EstatisticaAlunoDto,
   RelatorioDto,
   SituacaoRelatorio,
-  TipoRelatorio,
 } from './relatorios-api.js';
 import {
   ASSUNTOS_FEEDBACK,
@@ -38,17 +51,13 @@ import type {
   FeedbackAdministrativo,
 } from './feedback-api.js';
 import {
-  ASPECTOS_FORMULARIO,
-  aprovarFormulario,
   assinarFormulario,
   baixarAnexoFormulario,
   enviarAnexoFormulario,
   listarFormularios,
   obterFormulario,
-  salvarSecaoFormulario,
 } from './formularios-api.js';
 import type {
-  AspectoFormulario,
   FormularioDetalhe,
 } from './formularios-api.js';
 import {
@@ -100,10 +109,15 @@ let currentUser: SessionUser | null = null;
 let cachedReports: RelatorioDto[] = [];
 let reportNextCursor: string | null = null;
 let reportsLoading = false;
+let editingReportId: string | null = null;
 let feedbackNextCursor: string | null = null;
 let feedbackLoading = false;
 let selectedFormId: string | null = null;
 let selectedForm: FormularioDetalhe | null = null;
+let selectedSigningReportId: string | null = null;
+let signingReports: RelatorioDto[] = [];
+let signingAttachment: AnexoRelatorioDto | null = null;
+let signingAttachmentRequest = 0;
 const allowedTransitions: Record<StatusSolicitacao, StatusSolicitacao[]> = {
   ABERTA: ['EM_ANALISE', 'INDEFERIDA'],
   EM_ANALISE: ['EM_PREENCHIMENTO', 'INDEFERIDA'],
@@ -118,12 +132,14 @@ const labels: Record<string, string> = {
   EM_ANALISE: 'Em análise',
   EM_PREENCHIMENTO: 'Em preenchimento',
   AGUARDANDO_ASSINATURAS: 'Aguardando assinaturas',
+  ENVIADO_COORDENACAO: 'Aguardando revisão da coordenação',
   AGUARDANDO_ASSINATURA_ASSISTENTE: 'Aguardando assinatura do assistente',
   AGUARDANDO_APROVACAO: 'Aguardando aprovação final',
   APROVADA: 'Aprovada',
   CONCLUIDA: 'Concluída',
   INDEFERIDA: 'Indeferida',
   RASCUNHO: 'Rascunho',
+  FINALIZADO: 'Finalizado',
   APROVADO: 'Aprovado',
 };
 const categoryFields: Record<string, Array<[string, string]>> = {
@@ -220,6 +236,21 @@ function formMessage(form: HTMLFormElement | null, text: string): void {
   const target = form?.querySelector('.message');
   if (target) target.textContent = text;
 }
+function reportWorkflowError(
+  output: HTMLElement,
+  button: HTMLButtonElement,
+  error: unknown,
+): void {
+  button.disabled = false;
+  let message = output.querySelector<HTMLElement>('[data-report-workflow-error]');
+  if (!message) {
+    message = document.createElement('p');
+    message.className = 'message';
+    message.dataset.reportWorkflowError = 'true';
+    output.prepend(message);
+  }
+  message.textContent = errorMessage(error);
+}
 async function once(form: HTMLFormElement, action: () => Promise<void>): Promise<void> {
   if (form.dataset.enviando === 'true' || !form.reportValidity()) return;
   form.dataset.enviando = 'true';
@@ -246,14 +277,13 @@ function parseRoles(value: string | undefined): UserRole[] {
 function setupRoleUI(user: SessionUser): boolean {
   const role = user.perfil;
   const routeRoles: Record<string, UserRole[]> = {
-    'solicitacao_paee.html': ['ALUNO'],
     'lista_chamados.html': ['ALUNO', 'COORDENADOR'],
     'dashboard.html': ['COORDENADOR'],
     'estatisticas_aluno.html': ['COORDENADOR'],
     'historico.html': ['COORDENADOR'],
     'designacao_assistente.html': ['COORDENADOR'],
     'assinaturas.html': ['COORDENADOR', 'ASSISTENTE'],
-    'criar_relatorio.html': ['ASSISTENTE'],
+    'criar_relatorio.html': ['ASSISTENTE', 'COORDENADOR'],
     'usuarios.html': ['COORDENADOR'],
     'feedback.html': ['ALUNO', 'COORDENADOR'],
   };
@@ -361,9 +391,33 @@ function setupRequestForm() {
     void once(form, async () => {
       try {
         const data = await criarSolicitacao({
+          tipo: 'SOLICITACAO_PAEE',
           motivo: getValue('motivo').trim(),
         });
-        formMessage(form, `Solicitação ${data.id} criada. Status: ${statusLabel(data.status)}.`);
+        const files = Array.from(
+          getElement<HTMLInputElement>('documentosSolicitacao')?.files || [],
+        );
+        if (files.length > 0) {
+          try {
+            await enviarAnexosSolicitacao(data.id, files);
+          } catch (error) {
+            form.reset();
+            const matricula = getElement<HTMLInputElement>('matricula');
+            if (currentUser?.matricula && matricula) {
+              matricula.value = currentUser.matricula;
+            }
+            formMessage(
+              form,
+              `Solicitação ${data.id} criada, mas os documentos não foram anexados: ${errorMessage(error)}. Você pode tentar novamente em Detalhes enquanto a solicitação estiver aberta ou em análise.`,
+            );
+            await loadTickets();
+            return;
+          }
+        }
+        formMessage(
+          form,
+          `Solicitação PAEE ${data.id} criada. Status: ${statusLabel(data.status)}.`,
+        );
         form.reset();
         const matricula = getElement<HTMLInputElement>('matricula');
         if (currentUser?.matricula && matricula) matricula.value = currentUser.matricula;
@@ -378,6 +432,23 @@ function setupDesignations() {
   const form = getElement<HTMLFormElement>('designacaoForm');
   if (!form) return;
   void loadDesignationOptions(form);
+  getElement<HTMLElement>('designacoesResultado')?.addEventListener('click', event => {
+    if (!(event.target instanceof Element)) return;
+    const button = event.target.closest<HTMLButtonElement>('.encerrar-designacao');
+    const id = button?.dataset.id;
+    if (!id || !window.confirm('Encerrar agora esta designação? O histórico será mantido.')) return;
+    button.disabled = true;
+    void encerrarDesignacao(id).then(async () => {
+      const output = getElement<HTMLElement>('designacoesResultado');
+      if (output) output.dataset.message = 'Designação encerrada; o histórico foi preservado.';
+      await loadDesignations();
+    }).catch(error => {
+      const output = getElement<HTMLElement>('designacoesResultado');
+      if (output) output.textContent = errorMessage(error);
+    }).finally(() => {
+      button.disabled = false;
+    });
+  });
   form.addEventListener('submit', event => {
     event.preventDefault();
     void once(form, async () => {
@@ -444,7 +515,7 @@ async function loadDesignations() {
   try {
     const rows = await listarDesignacoes();
     out.innerHTML = rows.length
-      ? `<div class="table-wrap"><table><thead><tr><th>ID</th><th>Aluno</th><th>Matrícula</th><th>Assistente</th><th>Início</th><th>Fim</th></tr></thead><tbody>${rows.map(row => `<tr><td>${esc(row.id)}</td><td>${esc(row.aluno_nome)}</td><td>${esc(row.matricula)}</td><td>${esc(row.assistente_nome)}</td><td>${civilDateText(row.data_inicio)}</td><td>${civilDateText(row.data_fim)}</td></tr>`).join('')}</tbody></table></div>`
+      ? `<div class="table-wrap"><table><thead><tr><th>ID</th><th>Aluno</th><th>Matrícula</th><th>Assistente</th><th>Início</th><th>Fim previsto</th><th>Situação</th><th>Ação</th></tr></thead><tbody>${rows.map(row => `<tr><td>${esc(row.id)}</td><td>${esc(row.aluno_nome)}</td><td>${esc(row.matricula)}</td><td>${esc(row.assistente_nome)}</td><td>${civilDateText(row.data_inicio)}</td><td>${civilDateText(row.data_fim)}</td><td>${row.ativa ? 'Ativa' : row.encerrada_em ? `Encerrada em ${dateText(row.encerrada_em)}` : 'Fora do período'}</td><td>${row.ativa ? `<button type="button" class="btn secondary encerrar-designacao" data-id="${esc(row.id)}">Encerrar</button>` : '—'}</td></tr>`).join('')}</tbody></table></div>${esc(out.dataset.message || '')}`
       : '<p class="muted">Nenhuma designação registrada.</p>';
   } catch (error) { out.textContent = errorMessage(error); }
 }
@@ -467,7 +538,7 @@ function renderCategoryFields() {
 }
 async function loadDesignatedReportStudents() {
   const select = getElement<HTMLSelectElement>('alunoRelatorio');
-  if (!select) return;
+  if (!select || currentUser?.perfil !== 'ASSISTENTE') return;
   try {
     const students: AlunoDesignadoDto[] = await listarAlunosDesignados();
     select.replaceChildren(new Option('Selecione o aluno', ''));
@@ -484,6 +555,14 @@ async function loadDesignatedReportStudents() {
   }
 }
 function setupReports() {
+  if (currentUser?.perfil === 'COORDENADOR') {
+    const heading = getElement<HTMLElement>('novoRelatorioTitulo');
+    const instruction = getElement<HTMLElement>('relatorioInstrucao');
+    const listHeading = getElement<HTMLElement>('relatoriosListaTitulo');
+    if (heading) heading.textContent = 'Relatórios encaminhados';
+    if (instruction) instruction.textContent = 'Revise os relatórios enviados pelos assistentes. Assine para encaminhar à assinatura final ou devolva com um parecer para correção.';
+    if (listHeading) listHeading.textContent = 'Relatórios aguardando revisão';
+  }
   const studentSelect = getElement<HTMLSelectElement>('alunoRelatorio');
   const reportDate = getElement<HTMLInputElement>('dataRelatorio');
   const now = new Date();
@@ -499,17 +578,23 @@ function setupReports() {
     }
     renderCategoryFields();
   });
-  void loadDesignatedReportStudents();
+  if (currentUser?.perfil === 'ASSISTENTE') void loadDesignatedReportStudents();
   const form = getElement<HTMLFormElement>('relatorioForm');
+  form?.addEventListener('reset', () => {
+    window.setTimeout(() => {
+      editingReportId = null;
+      const student = getElement<HTMLSelectElement>('alunoRelatorio');
+      if (student) student.disabled = false;
+      const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+      if (submit) submit.textContent = 'Salvar rascunho';
+    }, 0);
+  });
   form?.addEventListener('submit', event => {
     event.preventDefault();
     void once(form, async () => {
       const read = (id: string) => getValue(id).trim();
-      const start = read('inicio');
-      const end = read('fim');
-      const reportType = parseReportType(read('tipo'));
+      const reportType = read('tipo') === 'Acompanhamento' ? 'Acompanhamento' : null;
       const reportSituation = parseReportSituation(read('situacao'));
-      if (end < start) { formMessage(form, 'A data final não pode ser anterior à inicial.'); return; }
       if (!reportType || !reportSituation) {
         formMessage(form, 'Selecione o tipo e a situação do relatório.');
         return;
@@ -529,19 +614,27 @@ function setupReports() {
         return;
       }
       try {
-        const saved = await criarRelatorio({
+        const input = {
           aluno_id: read('alunoRelatorio'),
           data_relatorio: read('dataRelatorio'),
-          data_inicio: start,
-          data_fim: end,
           materia: read('materia'),
           titulo: read('titulo'),
           tipo: reportType,
           descricao: read('descricao'),
           situacao: reportSituation,
           avaliacoes: evaluations,
-        });
-        formMessage(form, `Relatório ${saved.id} salvo.`);
+        } as const;
+        const saved = editingReportId
+          ? await atualizarRelatorio(editingReportId, input)
+          : await criarRelatorio(input);
+        formMessage(form, editingReportId
+          ? `Rascunho ${saved.id} atualizado.`
+          : `Relatório ${saved.id} salvo como rascunho.`);
+        editingReportId = null;
+        const student = getElement<HTMLSelectElement>('alunoRelatorio');
+        if (student) student.disabled = false;
+        const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+        if (submit) submit.textContent = 'Salvar rascunho';
         form.reset();
         if (reportDate) reportDate.value = today;
         studentSelect?.dispatchEvent(new Event('change'));
@@ -557,10 +650,80 @@ function setupReports() {
     });
   });
   getElement<HTMLButtonElement>('exportarRelatorios')?.addEventListener('click', exportReports);
-  getElement<HTMLElement>('relatoriosResultado')?.addEventListener('click', event => {
+  const reportOutput = getElement<HTMLElement>('relatoriosResultado');
+  reportOutput?.addEventListener('click', event => {
     if (!(event.target instanceof Element)) return;
     if (event.target.closest('.carregar-mais-relatorios')) {
       void loadReports(true);
+      return;
+    }
+    const downloadButton = event.target.closest<HTMLButtonElement>(
+      '.baixar-relatorio-finalizado',
+    );
+    if (downloadButton && reportOutput) {
+      const report = cachedReports.find(row => row.id === downloadButton.dataset.id);
+      if (
+        !report ||
+        currentUser?.perfil !== 'ASSISTENTE' ||
+        report.status_envio !== 'FINALIZADO'
+      ) return;
+      downloadButton.disabled = true;
+      void obterAnexoRelatorio(report.id).then(attachment => {
+        if (!attachment) {
+          throw new Error('O relatório finalizado não possui um PDF disponível.');
+        }
+        return downloadReportFile(report.id, attachment.nome);
+      }).catch(error => {
+        reportWorkflowError(reportOutput, downloadButton, error);
+      }).finally(() => {
+        if (downloadButton.isConnected) downloadButton.disabled = false;
+      });
+      return;
+    }
+    const sendButton = event.target.closest<HTMLButtonElement>('.enviar-relatorio');
+    const sendId = sendButton?.dataset.id;
+    if (sendButton && sendId && reportOutput) {
+      if (!window.confirm('Enviar este relatório à coordenação? Depois disso, não será possível editá-lo.')) return;
+      sendButton.disabled = true;
+      void enviarRelatorio(sendId)
+        .then(() => loadReports())
+        .catch(error => reportWorkflowError(reportOutput, sendButton, error));
+      return;
+    }
+    const editButton = event.target.closest<HTMLButtonElement>('.editar-relatorio');
+    const editReport = cachedReports.find(row => row.id === editButton?.dataset.id);
+    if (editReport && editReport.status_envio === 'RASCUNHO' && form) {
+      const student = getElement<HTMLSelectElement>('alunoRelatorio');
+      if (!student) return;
+      let option = [...student.options].find(item => item.value === editReport.aluno_id);
+      if (!option) {
+        option = new Option(`${editReport.aluno_id} (relatório salvo)`, editReport.aluno_id);
+        option.dataset.category = editReport.categoria_funcional;
+        student.add(option);
+      }
+      student.value = editReport.aluno_id;
+      student.dispatchEvent(new Event('change'));
+      student.disabled = true;
+      getElement<HTMLInputElement>('titulo')!.value = editReport.titulo;
+      getElement<HTMLInputElement>('materia')!.value = editReport.materia;
+      getElement<HTMLInputElement>('dataRelatorio')!.value = editReport.data_relatorio;
+      getElement<HTMLSelectElement>('situacao')!.value = editReport.situacao;
+      getElement<HTMLTextAreaElement>('descricao')!.value = editReport.descricao;
+      for (const [aspect, evaluation] of Object.entries(editReport.avaliacoes)) {
+        const radio = form.querySelector<HTMLInputElement>(
+          `[data-evaluation-score="${aspect}"][value="${evaluation.nota}"]`,
+        );
+        if (radio) radio.checked = true;
+        const comment = form.querySelector<HTMLTextAreaElement>(
+          `[data-evaluation-comment="${aspect}"]`,
+        );
+        if (comment) comment.value = evaluation.comentario;
+      }
+      editingReportId = editReport.id;
+      const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+      if (submit) submit.textContent = 'Atualizar rascunho';
+      formMessage(form, `Editando rascunho ${editReport.id}.`);
+      form.scrollIntoView({ behavior: 'smooth', block: 'start' });
       return;
     }
     const button = event.target.closest<HTMLButtonElement>('.ver-relatorio');
@@ -574,7 +737,7 @@ function setupReports() {
       const value = report.avaliacoes[key];
       return `<dt>${esc(label)}</dt><dd>Nota: ${esc(value?.nota ?? '—')} · Comentário: ${esc(value?.comentario || '—')}</dd>`;
     }).join('');
-    content.innerHTML = `<dl class="detail-list"><dt>ID do aluno</dt><dd>${esc(report.aluno_id)}</dd><dt>Categoria</dt><dd>${esc(categoryLabels[report.categoria_funcional] || report.categoria_funcional)}</dd><dt>Matéria</dt><dd>${esc(report.materia || '—')}</dd><dt>Data do relatório</dt><dd>${esc(report.data_relatorio || '—')}</dd><dt>Período</dt><dd>${esc(report.data_inicio || '—')} a ${esc(report.data_fim || '—')}</dd>${evaluations}<dt>Descrição</dt><dd>${esc(report.descricao || '—')}</dd></dl>`;
+    content.innerHTML = `<dl class="detail-list"><dt>ID do aluno</dt><dd>${esc(report.aluno_id)}</dd><dt>Categoria</dt><dd>${esc(categoryLabels[report.categoria_funcional] || report.categoria_funcional)}</dd><dt>Matéria</dt><dd>${esc(report.materia || '—')}</dd><dt>Data do relatório</dt><dd>${esc(report.data_relatorio || '—')}</dd>${evaluations}<dt>Descrição</dt><dd>${esc(report.descricao || '—')}</dd>${report.parecer_coordenacao ? `<dt>Parecer da coordenação</dt><dd>${esc(report.parecer_coordenacao)}</dd>` : ''}</dl>`;
     panel.hidden = false;
   });
   getElement<HTMLButtonElement>('fecharDetalhesRelatorio')?.addEventListener('click', () => {
@@ -584,6 +747,65 @@ function setupReports() {
   getElement<HTMLButtonElement>('imprimirRelatorio')?.addEventListener('click', () => window.print());
 }
 
+function setupReportWorkflow(outputId: string) {
+  const output = getElement<HTMLElement>(outputId);
+  if (!output) return;
+
+  output.addEventListener('click', event => {
+    if (!(event.target instanceof Element)) return;
+    if (event.target.closest('.carregar-mais-relatorios')) {
+      void loadReports(true, outputId, true);
+      return;
+    }
+
+    const sendButton = event.target.closest<HTMLButtonElement>('.enviar-relatorio');
+    const sendId = sendButton?.dataset.id;
+    if (sendId) {
+      if (!window.confirm('Enviar este relatório à coordenação? Depois disso, não será possível editá-lo.')) return;
+      sendButton.disabled = true;
+      void enviarRelatorio(sendId)
+        .then(() => loadReports(false, outputId, true))
+        .catch(error => reportWorkflowError(output, sendButton, error));
+      return;
+    }
+
+    const reviewButton = event.target.closest<HTMLButtonElement>('.revisar-relatorio');
+    const reviewId = reviewButton?.dataset.id;
+    if (reviewId) {
+      if (!window.confirm('Assinar este relatório e encaminhá-lo para a assinatura final do assistente?')) return;
+      reviewButton.disabled = true;
+      void revisarRelatorio(reviewId, { decisao: 'ASSINAR' })
+        .then(() => loadReports(false, outputId, true))
+        .catch(error => reportWorkflowError(output, reviewButton, error));
+      return;
+    }
+
+    const rejectButton = event.target.closest<HTMLButtonElement>('.rejeitar-relatorio');
+    const rejectId = rejectButton?.dataset.id;
+    if (rejectId) {
+      const parecer = window.prompt('Informe o que o assistente deve corrigir antes de reenviar:');
+      if (!parecer?.trim()) return;
+      rejectButton.disabled = true;
+      void revisarRelatorio(rejectId, { decisao: 'REJEITAR', parecer })
+        .then(() => loadReports(false, outputId, true))
+        .catch(error => reportWorkflowError(output, rejectButton, error));
+      return;
+    }
+
+    const finalizeButton = event.target.closest<HTMLButtonElement>('.finalizar-relatorio');
+    const finalizeId = finalizeButton?.dataset.id;
+    if (finalizeId) {
+      if (!window.confirm('Registrar sua assinatura final e concluir este relatório?')) return;
+      finalizeButton.disabled = true;
+      void finalizarRelatorio(finalizeId)
+        .then(() => loadReports(false, outputId, true))
+        .catch(error => reportWorkflowError(output, finalizeButton, error));
+    }
+  });
+
+  void loadReports(false, outputId, true);
+}
+
 function parseReportRating(value: string): 1 | 2 | 3 | 4 | 5 | null {
   switch (value) {
     case '1': return 1;
@@ -591,16 +813,6 @@ function parseReportRating(value: string): 1 | 2 | 3 | 4 | 5 | null {
     case '3': return 3;
     case '4': return 4;
     case '5': return 5;
-    default: return null;
-  }
-}
-
-function parseReportType(value: string): TipoRelatorio | null {
-  switch (value) {
-    case 'Atendimentos': return 'Atendimentos';
-    case 'Chamados': return 'Chamados';
-    case 'Acompanhamento': return 'Acompanhamento';
-    case 'Geral': return 'Geral';
     default: return null;
   }
 }
@@ -708,8 +920,12 @@ function setupStudentStatistics() {
     if (message) message.textContent = errorMessage(error);
   });
 }
-async function loadReports(append = false) {
-  const out = getElement<HTMLElement>('relatoriosResultado');
+async function loadReports(
+  append = false,
+  outputId = 'relatoriosResultado',
+  workflowActions = false,
+) {
+  const out = getElement<HTMLElement>(outputId);
   if (!out || reportsLoading || (append && !reportNextCursor)) return;
   reportsLoading = true;
   if (!append) {
@@ -727,7 +943,42 @@ async function loadReports(append = false) {
       : page.items;
     reportNextCursor = page.next_cursor;
     out.innerHTML = cachedReports.length
-      ? `<div class="table-wrap"><table><thead><tr><th>ID</th><th>ID do aluno</th><th>Categoria</th><th>Matéria</th><th>Data</th><th>Título</th><th>Período</th><th>Ações</th></tr></thead><tbody>${cachedReports.map(row => `<tr><td>${esc(row.id)}</td><td>${esc(row.aluno_id)}</td><td>${esc(categoryLabels[row.categoria_funcional] || row.categoria_funcional)}</td><td>${esc(row.materia || '—')}</td><td>${esc(row.data_relatorio || '—')}</td><td>${esc(row.titulo || 'Relatório PAEE')}</td><td>${esc(row.data_inicio)} a ${esc(row.data_fim)}</td><td><button type="button" class="btn secondary ver-relatorio" data-id="${esc(row.id)}">Detalhes</button></td></tr>`).join('')}</tbody></table></div>${reportNextCursor ? '<button type="button" class="btn secondary carregar-mais-relatorios">Carregar mais relatórios</button>' : ''}`
+      ? `<div class="table-wrap"><table><thead><tr><th>ID</th><th>ID do aluno</th><th>Categoria</th><th>Matéria</th><th>Data do relatório</th><th>Título</th><th>Status</th><th>Ações</th></tr></thead><tbody>${cachedReports.map(row => {
+        const status = row.status_envio === 'RASCUNHO'
+          ? (row.parecer_coordenacao ? 'Devolvido para correção' : 'Rascunho')
+          : row.status_envio === 'ENVIADO_COORDENACAO'
+            ? 'Aguardando revisão da coordenação'
+            : row.status_envio === 'AGUARDANDO_ASSINATURA_ASSISTENTE'
+              ? 'Aguardando assinatura final do assistente'
+              : 'Finalizado';
+        const actions = workflowActions
+          ? currentUser?.perfil === 'COORDENADOR' && row.status_envio === 'ENVIADO_COORDENACAO'
+            ? ` <button type="button" class="btn secondary revisar-relatorio" data-id="${esc(row.id)}">Assinar e aceitar</button> <button type="button" class="btn secondary rejeitar-relatorio" data-id="${esc(row.id)}">Devolver para correção</button>`
+            : currentUser?.perfil === 'ASSISTENTE' && row.status_envio === 'RASCUNHO'
+              ? ` <button type="button" class="btn secondary enviar-relatorio" data-id="${esc(row.id)}">Enviar à coordenação</button>`
+              : currentUser?.perfil === 'ASSISTENTE' && row.status_envio === 'AGUARDANDO_ASSINATURA_ASSISTENTE'
+                ? ` <button type="button" class="btn secondary finalizar-relatorio" data-id="${esc(row.id)}">Assinar e finalizar</button>`
+                : ''
+          : currentUser?.perfil === 'ASSISTENTE' && row.status_envio === 'RASCUNHO'
+            ? ` <button type="button" class="btn secondary editar-relatorio" data-id="${esc(row.id)}">Editar</button>`
+            : '';
+        const draftSendAction =
+          !workflowActions &&
+          outputId === 'relatoriosResultado' &&
+          currentUser?.perfil === 'ASSISTENTE' &&
+          row.status_envio === 'RASCUNHO'
+            ? ` <button type="button" class="btn secondary enviar-relatorio" data-id="${esc(row.id)}">Enviar à coordenação</button>`
+            : '';
+        const finalizedDownloadAction =
+          currentUser?.perfil === 'ASSISTENTE' &&
+          row.status_envio === 'FINALIZADO'
+            ? ` <button type="button" class="btn secondary baixar-relatorio-finalizado" data-id="${esc(row.id)}">Baixar PDF final</button>`
+            : '';
+        const details = outputId === 'relatoriosResultado'
+          ? `<button type="button" class="btn secondary ver-relatorio" data-id="${esc(row.id)}">Detalhes</button>`
+          : '';
+        return `<tr><td>${esc(row.id)}</td><td>${esc(row.aluno_id)}</td><td>${esc(categoryLabels[row.categoria_funcional] || row.categoria_funcional)}</td><td>${esc(row.materia || '—')}</td><td>${esc(row.data_relatorio || '—')}</td><td>${esc(row.titulo || 'Relatório PAEE')}</td><td>${esc(status)}${row.parecer_coordenacao && row.status_envio === 'RASCUNHO' ? `<br><small>${esc(row.parecer_coordenacao)}</small>` : ''}</td><td>${details}${actions}${draftSendAction}${finalizedDownloadAction}</td></tr>`;
+      }).join('')}</tbody></table></div>${reportNextCursor ? '<button type="button" class="btn secondary carregar-mais-relatorios">Carregar mais relatórios</button>' : ''}`
       : '<p class="muted">Nenhum relatório salvo.</p>';
   } catch (error) {
     if (append && cachedReports.length) {
@@ -898,13 +1149,277 @@ function parseAssuntoFeedback(value: string): AssuntoFeedback | null {
   return ASSUNTOS_FEEDBACK.find(assunto => assunto === value) ?? null;
 }
 
+function renderSigningReportDetails() {
+  const selector = getElement<HTMLSelectElement>('relatorioSelecionado');
+  const output = getElement<HTMLElement>('relatorioAssinaturaDetalhes');
+  const button = getElement<HTMLButtonElement>('assinarRelatorioSelecionado');
+  if (!selector || !output || !button) return;
+
+  const report = signingReports.find(item => item.id === selectedSigningReportId);
+  if (!report) {
+    output.textContent = signingReports.length
+      ? 'Selecione um relatório disponível para assinatura.'
+      : selector.options[0]?.textContent || 'Nenhum relatório disponível.';
+    button.disabled = true;
+    const printOutput = getElement<HTMLElement>('relatorioImpressao');
+    if (printOutput) printOutput.replaceChildren();
+    return;
+  }
+
+  const isCoordinator = currentUser?.perfil === 'COORDENADOR';
+  const canSign = isCoordinator
+    ? report.status_envio === 'ENVIADO_COORDENACAO'
+    : currentUser?.perfil === 'ASSISTENTE' &&
+      report.status_envio === 'AGUARDANDO_ASSINATURA_ASSISTENTE';
+  const attachmentMatchesStage =
+    signingAttachment?.etapa === report.status_envio;
+  const attachmentDetails = signingAttachment
+    ? `<p class="muted">PDF anexado: ${esc(signingAttachment.nome)} (${Math.ceil(signingAttachment.tamanho_bytes / 1024)} KiB) — ${signingAttachment.etapa === report.status_envio ? 'válido para esta etapa' : 'enviado na etapa anterior; anexe o PDF desta etapa'}</p><button type="button" class="btn secondary baixar-pdf-relatorio" ${canSign ? '' : 'disabled'}>Baixar PDF anexado</button>`
+    : '<p class="muted">Nenhum PDF anexado nesta etapa.</p>';
+  output.innerHTML = `<dl class="detail-list"><dt>Relatório</dt><dd>${esc(report.titulo)}</dd><dt>Aluno</dt><dd>${esc(report.aluno_id)}</dd><dt>Categoria</dt><dd>${esc(report.categoria_funcional)}</dd><dt>Matéria</dt><dd>${esc(report.materia || '—')}</dd><dt>Data</dt><dd>${esc(report.data_relatorio)}</dd><dt>Status</dt><dd>${esc(statusLabel(report.status_envio))}</dd><dt>Descrição</dt><dd>${esc(report.descricao)}</dd><dt>Observação</dt><dd>${esc(report.observacao || '—')}</dd></dl><div class="report-signing-controls"><button type="button" class="btn secondary imprimir-relatorio">Imprimir acompanhamento</button>${attachmentDetails}<label for="arquivoRelatorioAssinatura">PDF assinado nesta etapa (obrigatório)</label><input id="arquivoRelatorioAssinatura" type="file" accept="application/pdf,.pdf" ${canSign ? '' : 'disabled'}><button type="button" class="btn secondary enviar-pdf-relatorio" ${canSign ? '' : 'disabled'}>Enviar/substituir PDF assinado</button><p class="message" id="arquivoRelatorioMensagem" role="status"></p></div>`;
+  button.textContent = isCoordinator
+    ? 'Assinar e encaminhar ao assistente'
+    : 'Assinar e finalizar relatório';
+  button.disabled = !canSign || !attachmentMatchesStage;
+}
+
+function printSigningReport(report: RelatorioDto): void {
+  const printOutput = getElement<HTMLElement>('relatorioImpressao');
+  if (!printOutput) return;
+  const evaluations = Object.entries(report.avaliacoes).map(([aspect, value]) =>
+    `<tr><th>${esc(aspect.replaceAll('_', ' '))}</th><td>${value.nota}/5</td><td>${esc(value.comentario || '—')}</td></tr>`,
+  ).join('');
+  printOutput.innerHTML = `<header><h1>Sistema PAEE — Relatório de acompanhamento</h1><p>Documento para impressão e assinatura manual</p></header><dl><dt>Aluno</dt><dd>${esc(report.aluno_id)}</dd><dt>Categoria</dt><dd>${esc(report.categoria_funcional)}</dd><dt>Relatório</dt><dd>${esc(report.titulo)}</dd><dt>Matéria</dt><dd>${esc(report.materia || '—')}</dd><dt>Data</dt><dd>${esc(report.data_relatorio)}</dd><dt>Situação</dt><dd>${esc(report.situacao)}</dd></dl><h2>Descrição</h2><p>${esc(report.descricao)}</p><h2>Observações</h2><p>${esc(report.observacao || '—')}</p><h2>Avaliações</h2><table><thead><tr><th>Aspecto</th><th>Nota</th><th>Comentário</th></tr></thead><tbody>${evaluations}</tbody></table><footer><p>Assinatura da coordenação: ___________________________________</p><p>Assinatura do assistente: _____________________________________</p></footer>`;
+  document.body.classList.add('printing-report');
+  window.print();
+}
+
+function downloadReportFile(reportId: string, filename: string): Promise<void> {
+  return baixarAnexoRelatorio(reportId).then(blob => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.hidden = true;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  });
+}
+
+async function loadSigningReports() {
+  const selector = getElement<HTMLSelectElement>('relatorioSelecionado');
+  const output = getElement<HTMLElement>('relatorioAssinaturaDetalhes');
+  if (!selector || !output) return;
+
+  selector.disabled = true;
+  selector.replaceChildren(new Option('Carregando relatórios...', ''));
+  output.textContent = 'Carregando relatórios...';
+  try {
+    const reports: RelatorioDto[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = await listarRelatorios({ limit: 100, cursor });
+      reports.push(...page.items);
+      cursor = page.next_cursor;
+    } while (cursor);
+
+    signingReports = reports.filter(report =>
+      currentUser?.perfil === 'COORDENADOR'
+        ? report.status_envio === 'ENVIADO_COORDENACAO'
+        : currentUser?.perfil === 'ASSISTENTE' &&
+          report.status_envio === 'AGUARDANDO_ASSINATURA_ASSISTENTE',
+    );
+    selector.replaceChildren(new Option(
+      signingReports.length
+        ? 'Selecione um relatório'
+        : currentUser?.perfil === 'COORDENADOR'
+          ? 'Nenhum relatório aguardando revisão'
+          : 'Nenhum relatório aguardando sua assinatura final',
+      '',
+    ));
+    signingReports.forEach(report => {
+      selector.add(new Option(`${report.titulo} — ${report.aluno_id}`, report.id));
+    });
+    selector.disabled = false;
+    if (!signingReports.some(report => report.id === selectedSigningReportId)) {
+      selectedSigningReportId = null;
+    }
+    selector.value = selectedSigningReportId ?? '';
+    signingAttachment = null;
+    renderSigningReportDetails();
+    if (selectedSigningReportId) {
+      void loadSigningAttachment(selectedSigningReportId);
+    }
+  } catch (error) {
+    signingReports = [];
+    selectedSigningReportId = null;
+    signingAttachment = null;
+    selector.replaceChildren(new Option('Falha ao carregar relatórios', ''));
+    selector.disabled = true;
+    output.textContent = errorMessage(error);
+    const button = getElement<HTMLButtonElement>('assinarRelatorioSelecionado');
+    if (button) button.disabled = true;
+  }
+}
+
+async function loadSigningAttachment(reportId: string): Promise<void> {
+  const requestId = ++signingAttachmentRequest;
+  signingAttachment = null;
+  renderSigningReportDetails();
+  try {
+    const attachment = await obterAnexoRelatorio(reportId);
+    if (
+      requestId !== signingAttachmentRequest ||
+      selectedSigningReportId !== reportId
+    ) return;
+    signingAttachment = attachment;
+    renderSigningReportDetails();
+  } catch (error) {
+    if (
+      requestId !== signingAttachmentRequest ||
+      selectedSigningReportId !== reportId
+    ) return;
+    const message = getElement<HTMLElement>('relatorioAssinaturaMensagem');
+    if (message) message.textContent = errorMessage(error);
+    const button = getElement<HTMLButtonElement>('assinarRelatorioSelecionado');
+    if (button) button.disabled = true;
+  }
+}
+
+function setupSigningReportSelector() {
+  const form = getElement<HTMLFormElement>('relatorioAssinaturaForm');
+  const selector = getElement<HTMLSelectElement>('relatorioSelecionado');
+  const message = getElement<HTMLElement>('relatorioAssinaturaMensagem');
+  if (!form || !selector) return;
+
+  selector.addEventListener('change', () => {
+    selectedSigningReportId = selector.value || null;
+    signingAttachment = null;
+    if (selectedSigningReportId) {
+      void loadSigningAttachment(selectedSigningReportId);
+    } else {
+      renderSigningReportDetails();
+    }
+  });
+  getElement<HTMLButtonElement>('atualizarRelatoriosAssinatura')
+    ?.addEventListener('click', () => void loadSigningReports());
+  form.addEventListener('click', event => {
+    if (!(event.target instanceof Element)) return;
+    const report = signingReports.find(
+      item => item.id === selectedSigningReportId,
+    );
+    if (!report) return;
+    if (event.target.closest('.imprimir-relatorio')) {
+      printSigningReport(report);
+      return;
+    }
+    if (event.target.closest('.enviar-pdf-relatorio')) {
+      const input = getElement<HTMLInputElement>('arquivoRelatorioAssinatura');
+      const file = input?.files?.[0];
+      const message = getElement<HTMLElement>('arquivoRelatorioMensagem');
+      if (!file) {
+        if (message) message.textContent = 'Selecione um arquivo PDF assinado.';
+        return;
+      }
+      const uploadButton = event.target.closest<HTMLButtonElement>(
+        '.enviar-pdf-relatorio',
+      );
+      if (!uploadButton || uploadButton.disabled) return;
+      uploadButton.disabled = true;
+      void enviarAnexoRelatorio(report.id, file).then(attachment => {
+        if (selectedSigningReportId !== report.id) return;
+        signingAttachment = attachment;
+        if (message) {
+          message.textContent =
+            'PDF anexado. A assinatura desta etapa foi liberada.';
+        }
+        renderSigningReportDetails();
+      }).catch(error => {
+        if (message) message.textContent = errorMessage(error);
+      }).finally(() => {
+        if (uploadButton.isConnected) uploadButton.disabled = false;
+      });
+      return;
+    }
+    if (event.target.closest('.baixar-pdf-relatorio')) {
+      const downloadButton = event.target.closest<HTMLButtonElement>(
+        '.baixar-pdf-relatorio',
+      );
+      if (!downloadButton || downloadButton.disabled || !signingAttachment) {
+        return;
+      }
+      downloadButton.disabled = true;
+      void downloadReportFile(report.id, signingAttachment.nome).catch(error => {
+        const message = getElement<HTMLElement>('arquivoRelatorioMensagem');
+        if (message) message.textContent = errorMessage(error);
+      }).finally(() => {
+        if (downloadButton.isConnected) downloadButton.disabled = false;
+      });
+    }
+  });
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    void once(form, async () => {
+      const report = signingReports.find(
+        item => item.id === selectedSigningReportId,
+      );
+      if (!report) {
+        formMessage(form, 'Selecione um relatório disponível para assinatura.');
+        return;
+      }
+      if (signingAttachment?.etapa !== report.status_envio) {
+        formMessage(
+          form,
+          'Anexe o PDF assinado nesta etapa antes de registrar a assinatura.',
+        );
+        return;
+      }
+
+      try {
+        if (currentUser?.perfil === 'COORDENADOR') {
+          await revisarRelatorio(report.id, { decisao: 'ASSINAR' });
+          if (message) {
+            message.textContent =
+              'Relatório assinado e encaminhado ao assistente autor.';
+          }
+        } else if (currentUser?.perfil === 'ASSISTENTE') {
+          await finalizarRelatorio(report.id);
+          if (message) {
+            message.textContent =
+              'Relatório assinado e finalizado. O PDF está no histórico do aluno.';
+          }
+        }
+        selectedSigningReportId = null;
+        signingAttachment = null;
+        await loadSigningReports();
+        await loadReports(false, 'relatoriosAssinaturaResultado', true);
+      } catch (error) {
+        formMessage(form, errorMessage(error));
+      }
+    }).then(() => renderSigningReportDetails());
+  });
+  void loadSigningReports();
+  window.addEventListener('afterprint', () => {
+    document.body.classList.remove('printing-report');
+  });
+}
+
 function setupFormsAndSignatures() {
-  const approvalButton = getElement<HTMLButtonElement>('aprovarFormulario');
+  setupReportWorkflow('relatoriosAssinaturaResultado');
+  setupSigningReportSelector();
+  const signButton = getElement<HTMLButtonElement>('assinarFormulario');
   const downloadButton = getElement<HTMLButtonElement>('baixarAnexo');
-  if (approvalButton) approvalButton.disabled = true;
+  const uploadButton = getElement<HTMLButtonElement>('enviarAnexo');
+  if (signButton) signButton.disabled = true;
   if (downloadButton) downloadButton.disabled = true;
 
   const signatureForm = getElement<HTMLFormElement>('assinaturaForm');
+  getElement<HTMLButtonElement>('atualizarFormularios')?.addEventListener(
+    'click',
+    () => void loadForms(),
+  );
   signatureForm?.addEventListener('submit', event => {
     event.preventDefault();
     void once(signatureForm, async () => {
@@ -915,72 +1430,66 @@ function setupFormsAndSignatures() {
       }
       try {
         await assinarFormulario(id);
-        formMessage(signatureForm, `Assinatura de ${currentUser?.perfil || 'perfil autenticado'} registrada.`);
+        formMessage(
+          signatureForm,
+          currentUser?.perfil === 'COORDENADOR'
+            ? 'Assinatura da coordenação registrada. O formulário aguarda a assinatura final do assistente.'
+            : 'Assinatura final registrada. O formulário foi concluído.',
+        );
         await refreshFormData(id);
       } catch (error) {
         await handleFormMutationError(error, signatureForm);
       }
+    }).then(() => {
+      if (!signButton) return;
+      const canCoordinatorSign =
+        currentUser?.perfil === 'COORDENADOR' &&
+        selectedForm?.status === 'EM_PREENCHIMENTO';
+      const canAssistantSign =
+        currentUser?.perfil === 'ASSISTENTE' &&
+        selectedForm?.status === 'AGUARDANDO_ASSINATURAS';
+      signButton.disabled = !canCoordinatorSign && !canAssistantSign;
     });
   });
 
-  const sectionForm = getElement<HTMLFormElement>('secaoForm');
-  sectionForm?.addEventListener('submit', event => {
-    event.preventDefault();
-    void once(sectionForm, async () => {
-      const id = selectedFormId;
-      const name = getValue('nomeSecao');
-      const noteValue = getValue('notaSecao');
-      const note = parseFormRating(noteValue);
-      const comment = getValue('conteudoSecao').trim();
-      if (!id) {
-        formMessage(sectionForm, 'Selecione um formulário.');
-        return;
-      }
-      if (!isAspectoFormulario(name) || note === null) {
-        formMessage(sectionForm, 'Selecione um aspecto e uma nota válidos.');
-        return;
-      }
-      try {
-        await salvarSecaoFormulario(id, name, {
-          nota: note,
-          comentario: comment,
-        });
-        formMessage(sectionForm, 'Seção salva.');
-        await refreshFormData(id);
-      } catch (error) {
-        await handleFormMutationError(error, sectionForm);
-      }
-    });
+  uploadButton?.addEventListener('click', async () => {
+    const output = getElement<HTMLElement>('anexoMensagem');
+    const id = selectedFormId;
+    const file = getElement<HTMLInputElement>('arquivoPdf')?.files?.[0];
+    if (!id) {
+      if (output) output.textContent = 'Selecione um formulário.';
+      return;
+    }
+    if (!file) {
+      if (output) output.textContent = 'Selecione o PDF assinado para enviar ou substituir o arquivo atual.';
+      return;
+    }
+    uploadButton.disabled = true;
+    try {
+      await enviarAnexoFormulario(id, file);
+      if (output) output.textContent = 'PDF substituído. O arquivo fica em armazenamento privado.';
+      signatureForm?.reset();
+      const selector = getElement<HTMLSelectElement>('formulario');
+      if (selector) selector.value = id;
+      selectedFormId = id;
+      await refreshFormData(id);
+    } catch (error) {
+      if (output) output.textContent = errorMessage(error);
+    } finally {
+      uploadButton.disabled = !selectedFormId;
+    }
   });
 
-  const upload = getElement<HTMLFormElement>('anexoForm');
-  upload?.addEventListener('submit', event => {
-    event.preventDefault();
-    void once(upload, async () => {
-      const id = selectedFormId;
-      const file = getElement<HTMLInputElement>('arquivoPdf')?.files?.[0];
-      if (!id) {
-        formMessage(upload, 'Selecione um formulário.');
-        return;
-      }
-      if (!file) {
-        formMessage(upload, 'Selecione um PDF.');
-        return;
-      }
-      try {
-        await enviarAnexoFormulario(id, file);
-        formMessage(upload, 'Anexo substituído. O arquivo fica em armazenamento privado.');
-        upload.reset();
-        await refreshFormData(id);
-      } catch (error) {
-        await handleFormMutationError(error, upload);
-      }
-    });
+  getElement<HTMLSelectElement>('formulario')?.addEventListener('change', event => {
+    const selector = event.currentTarget;
+    if (!(selector instanceof HTMLSelectElement)) return;
+    if (selector.value) selectForm(selector.value);
+    else clearSelectedForm();
   });
 
   getElement<HTMLButtonElement>('baixarAnexo')?.addEventListener('click', async event => {
     const button = event.currentTarget;
-    const output = getElement<HTMLElement>('aprovacaoMensagem');
+    const output = getElement<HTMLElement>('anexoMensagem');
     const form = selectedForm;
     if (!selectedFormId || !form?.anexo) {
       if (output) output.textContent = 'Selecione um formulário com anexo.';
@@ -1006,67 +1515,27 @@ function setupFormsAndSignatures() {
     }
   });
 
-  approvalButton?.addEventListener('click', async () => {
-    const id = selectedFormId;
-    const output = getElement<HTMLElement>('aprovacaoMensagem');
-    if (!id) {
-      if (output) output.textContent = 'Selecione um formulário.';
-      return;
-    }
-    approvalButton.disabled = true;
-    try {
-      await aprovarFormulario(id);
-      if (output) output.textContent = 'Formulário aprovado.';
-      await refreshFormData(id);
-    } catch (error) {
-      if (output) output.textContent = errorMessage(error);
-      if (error instanceof ApiClientError && error.status === 409) {
-        if (output) {
-          output.textContent = 'O formulário foi alterado por outra pessoa. Os dados foram atualizados.';
-        }
-        await refreshFormData(id);
-      }
-    } finally {
-      approvalButton.disabled = !selectedFormId;
-    }
-  });
-
   getElement<HTMLElement>('formulariosResultado')?.addEventListener('click', event => {
     if (!(event.target instanceof Element)) return;
     const button = event.target.closest<HTMLButtonElement>('.escolher-formulario');
-    if (!button) return;
-    const id = button.dataset.id;
-    if (!id) return;
-    selectForm(id);
+    if (!button?.dataset.id) return;
+    selectForm(button.dataset.id);
   });
-}
-
-function isAspectoFormulario(value: string): value is AspectoFormulario {
-  return ASPECTOS_FORMULARIO.some(aspecto => aspecto === value);
-}
-
-function parseFormRating(value: string): 1 | 2 | 3 | 4 | 5 | null {
-  switch (value) {
-    case '1': return 1;
-    case '2': return 2;
-    case '3': return 3;
-    case '4': return 4;
-    case '5': return 5;
-    default: return null;
-  }
 }
 
 function selectForm(id: string) {
   selectedFormId = id;
   selectedForm = null;
-  ['formulario', 'secaoFormularioId', 'anexoFormularioId'].forEach(inputId => {
-    const input = getElement<HTMLInputElement>(inputId);
-    if (input) input.value = id;
-  });
-  const approvalButton = getElement<HTMLButtonElement>('aprovarFormulario');
+  const selector = getElement<HTMLSelectElement>('formulario');
+  if (selector) selector.value = id;
+  const signButton = getElement<HTMLButtonElement>('assinarFormulario');
+  const uploadButton = getElement<HTMLButtonElement>('enviarAnexo');
   const downloadButton = getElement<HTMLButtonElement>('baixarAnexo');
-  if (approvalButton) approvalButton.disabled = false;
+  if (signButton) signButton.disabled = true;
+  if (uploadButton) uploadButton.disabled = false;
   if (downloadButton) downloadButton.disabled = true;
+  const attachmentMessage = getElement<HTMLElement>('anexoMensagem');
+  if (attachmentMessage) attachmentMessage.textContent = '';
   void loadFormDetails(id);
 }
 
@@ -1075,22 +1544,23 @@ function clearSelectedForm() {
   selectedForm = null;
   const details = getElement<HTMLElement>('formularioDetalhes');
   if (details) details.textContent = '';
-  ['formulario', 'secaoFormularioId', 'anexoFormularioId'].forEach(inputId => {
-    const input = getElement<HTMLInputElement>(inputId);
-    if (input) input.value = '';
-  });
-  const approvalButton = getElement<HTMLButtonElement>('aprovarFormulario');
+  const selector = getElement<HTMLSelectElement>('formulario');
+  if (selector) selector.value = '';
+  const signButton = getElement<HTMLButtonElement>('assinarFormulario');
+  const uploadButton = getElement<HTMLButtonElement>('enviarAnexo');
   const downloadButton = getElement<HTMLButtonElement>('baixarAnexo');
-  if (approvalButton) approvalButton.disabled = true;
+  if (signButton) signButton.disabled = true;
+  if (uploadButton) uploadButton.disabled = true;
   if (downloadButton) downloadButton.disabled = true;
 }
 
 function renderFormDetails(formulario: FormularioDetalhe) {
   const output = getElement<HTMLElement>('formularioDetalhes');
+  const signButton = getElement<HTMLButtonElement>('assinarFormulario');
   const downloadButton = getElement<HTMLButtonElement>('baixarAnexo');
   if (!output) return;
 
-  const sectionLabels: Record<AspectoFormulario, string> = {
+  const sectionLabels: Record<string, string> = {
     adaptacao_ambiente: 'Adaptação ao ambiente',
     ferramentas_auxilio: 'Ferramentas de auxílio',
     socializacao: 'Socialização',
@@ -1100,7 +1570,7 @@ function renderFormDetails(formulario: FormularioDetalhe) {
   };
   const sections = formulario.secoes.length
     ? formulario.secoes.map(section =>
-      `<li><strong>${esc(sectionLabels[section.nome])}</strong> — nota ${section.conteudo.nota}: ${esc(section.conteudo.comentario)}</li>`,
+      `<li><strong>${esc(sectionLabels[section.nome] || section.nome)}</strong> — nota ${section.conteudo.nota}: ${esc(section.conteudo.comentario)}</li>`,
     ).join('')
     : '<li>Nenhuma seção preenchida.</li>';
   const signatures = formulario.assinaturas.length
@@ -1111,8 +1581,20 @@ function renderFormDetails(formulario: FormularioDetalhe) {
   const attachment = formulario.anexo
     ? `${esc(formulario.anexo.nome)} (${esc(formulario.anexo.tamanho_bytes)} bytes)`
     : 'Nenhum anexo enviado.';
+  const canCoordinatorSign =
+    currentUser?.perfil === 'COORDENADOR' &&
+    formulario.status === 'EM_PREENCHIMENTO';
+  const canAssistantSign =
+    currentUser?.perfil === 'ASSISTENTE' &&
+    formulario.status === 'AGUARDANDO_ASSINATURAS';
 
   output.innerHTML = `<dl class="detail-list"><dt>Formulário</dt><dd>${esc(formulario.id)}</dd><dt>Status</dt><dd>${esc(statusLabel(formulario.status))}</dd><dt>Seções</dt><dd><ul>${sections}</ul></dd><dt>Assinaturas</dt><dd><ul>${signatures}</ul></dd><dt>Anexo</dt><dd>${attachment}</dd></dl>`;
+  if (signButton) {
+    signButton.textContent = canCoordinatorSign
+      ? 'Assinar como coordenação'
+      : 'Assinar e finalizar como assistente';
+    signButton.disabled = !canCoordinatorSign && !canAssistantSign;
+  }
   if (downloadButton) downloadButton.disabled = !formulario.anexo;
 }
 
@@ -1128,25 +1610,61 @@ async function loadFormDetails(id: string) {
     if (selectedFormId !== id) return;
     selectedForm = null;
     if (output) output.textContent = errorMessage(error);
+    const signButton = getElement<HTMLButtonElement>('assinarFormulario');
     const downloadButton = getElement<HTMLButtonElement>('baixarAnexo');
+    if (signButton) signButton.disabled = true;
     if (downloadButton) downloadButton.disabled = true;
   }
 }
 
 async function loadForms() {
   const output = getElement<HTMLElement>('formulariosResultado');
+  const selector = getElement<HTMLSelectElement>('formulario');
   if (!output) return;
   output.textContent = 'Carregando formulários...';
+  if (selector) {
+    selector.disabled = true;
+    selector.replaceChildren(new Option('Carregando formulários...', ''));
+  }
   try {
     const forms = await listarFormularios();
-    if (selectedFormId && !forms.some(form => form.id === selectedFormId)) {
+    const selectedId = selectedFormId;
+    const signingStatus = currentUser?.perfil === 'COORDENADOR'
+      ? 'EM_PREENCHIMENTO'
+      : 'AGUARDANDO_ASSINATURAS';
+    const orderedForms = [...forms].sort((a, b) =>
+      Number(b.status === signingStatus) - Number(a.status === signingStatus) ||
+      b.atualizado_em.localeCompare(a.atualizado_em),
+    );
+    if (selector) {
+      selector.replaceChildren(new Option(
+        orderedForms.length
+          ? 'Selecione um formulário'
+          : 'Nenhum formulário disponível',
+        '',
+      ));
+      orderedForms.forEach(form => {
+        selector.add(new Option(`${form.id} — ${statusLabel(form.status)}`, form.id));
+      });
+      selector.disabled = false;
+      selector.value = selectedId && forms.some(form => form.id === selectedId)
+        ? selectedId
+        : '';
+    }
+    if (selectedId && !forms.some(form => form.id === selectedId)) {
       clearSelectedForm();
     }
-    output.innerHTML = forms.length
-      ? `<div class="table-wrap"><table><thead><tr><th>Formulário</th><th>Solicitação</th><th>Status</th><th>Atualizado em</th><th>Ação</th></tr></thead><tbody>${forms.map(form => `<tr><td>${esc(form.id)}</td><td>${esc(form.solicitacao_id)}</td><td>${esc(statusLabel(form.status))}</td><td>${esc(dateText(form.atualizado_em))}</td><td><button type="button" class="btn secondary escolher-formulario" data-id="${esc(form.id)}">Selecionar</button></td></tr>`).join('')}</tbody></table></div>`
-      : '<p class="muted">Nenhum formulário disponível para seu perfil.</p>';
+    output.innerHTML = orderedForms.length
+      ? `<div class="table-wrap"><table><thead><tr><th>Formulário</th><th>Solicitação</th><th>Status</th><th>Atualizado em</th><th>Ação</th></tr></thead><tbody>${orderedForms.map(form => `<tr><td>${esc(form.id)}</td><td>${esc(form.solicitacao_id)}</td><td>${esc(statusLabel(form.status))}</td><td>${esc(dateText(form.atualizado_em))}</td><td><button type="button" class="btn secondary escolher-formulario" data-id="${esc(form.id)}">Selecionar</button></td></tr>`).join('')}</tbody></table></div>`
+      : `<p class="muted">${currentUser?.perfil === 'ASSISTENTE'
+        ? 'Nenhum formulário disponível para seu perfil. Confirme se existe uma solicitação PAEE e se você está designado ao aluno.'
+        : 'Nenhum formulário disponível. Um formulário é criado quando um aluno envia uma solicitação PAEE.'}</p>`;
   } catch (error) {
     clearSelectedForm();
+    if (selector) {
+      selector.replaceChildren(new Option('Falha ao carregar formulários', ''));
+      selector.disabled = true;
+    }
     output.textContent = errorMessage(error);
   }
 }
@@ -1196,35 +1714,147 @@ function setupHistory() {
     }
     void loadHistory(alunoId);
   });
+  out?.addEventListener('click', event => {
+    if (!(event.target instanceof Element)) return;
+    const button = event.target.closest<HTMLButtonElement>(
+      '.baixar-relatorio-historico',
+    );
+    if (!button?.dataset.id) return;
+    button.disabled = true;
+    void downloadReportFile(
+      button.dataset.id,
+      button.dataset.name || 'relatorio-assinado.pdf',
+    ).catch(error => {
+      out.insertAdjacentText('beforeend', ` ${errorMessage(error)}`);
+    }).finally(() => {
+      if (button.isConnected) button.disabled = false;
+    });
+  });
 }
 async function loadHistory(alunoId: string): Promise<void> {
   const out = getElement<HTMLElement>('historicoResultado');
   if (!out) return;
   out.textContent = 'Carregando histórico...';
   try {
-    const rows = await listarHistoricoAluno(alunoId);
-    out.innerHTML = rows.length
+    const [rows, reports] = await Promise.all([
+      listarHistoricoAluno(alunoId),
+      listarRelatoriosHistoricoAluno(alunoId),
+    ]);
+    const solicitationsHtml = rows.length
       ? `<div class="table-wrap"><table><thead><tr><th>ID</th><th>Motivo</th><th>Status</th><th>Criação</th><th>Atualização</th></tr></thead><tbody>${rows.map(row => `<tr><td>${esc(row.id)}</td><td>${esc(row.motivo)}</td><td>${esc(statusLabel(row.status))}</td><td>${dateText(row.criado_em)}</td><td>${dateText(row.atualizado_em)}</td></tr>`).join('')}</tbody></table></div>`
       : '<p class="muted">Nenhuma solicitação encontrada.</p>';
+    const reportsHtml = reports.length
+      ? `<div class="table-wrap"><table><thead><tr><th>Data</th><th>Relatório</th><th>PDF assinado final</th><th>Ação</th></tr></thead><tbody>${reports.map(report => `<tr><td>${esc(report.data_relatorio)}</td><td>${esc(report.titulo)}</td><td>${esc(report.anexo.nome)} (${Math.ceil(report.anexo.tamanho_bytes / 1024)} KiB)</td><td><button type="button" class="btn secondary baixar-relatorio-historico" data-id="${esc(report.id)}" data-name="${esc(report.anexo.nome)}">Baixar PDF</button></td></tr>`).join('')}</tbody></table></div>`
+      : '<p class="muted">Nenhum relatório assinado finalizado.</p>';
+    out.innerHTML = `<h4>Solicitações PAEE</h4>${solicitationsHtml}<h4>Relatórios de acompanhamento assinados</h4>${reportsHtml}`;
   } catch (error) { out.textContent = errorMessage(error); }
 }
 
 function setupTickets() {
+  let selectedSolicitationId: string | null = null;
+  const panel = getElement<HTMLElement>('detalhesChamado');
+  const out = getElement<HTMLElement>('detalhesChamadoConteudo');
+  const showDetails = async (id: string) => {
+    if (!panel || !out) return;
+    selectedSolicitationId = id;
+    panel.hidden = false;
+    out.textContent = 'Carregando detalhes e documentos...';
+    try {
+      const [row, attachments] = await Promise.all([
+        obterSolicitacao(id),
+        listarAnexosSolicitacao(id),
+      ]);
+      const canChangeDocuments =
+        currentUser?.perfil === 'ALUNO' &&
+        row.documentos_editaveis;
+      const attachmentList = attachments.length
+        ? `<ul>${attachments.map(file => `<li>${esc(file.nome)} (${Math.ceil(file.tamanho_bytes / 1024)} KiB) <button class="btn secondary download-solicitation-document" type="button" data-id="${esc(file.id)}" data-name="${esc(file.nome)}">Baixar</button> ${canChangeDocuments ? `<button class="btn secondary remove-solicitation-document" type="button" data-id="${esc(file.id)}">Remover</button>` : ''}</li>`).join('')}</ul>`
+        : '<p class="muted">Nenhum documento anexado.</p>';
+      const uploadForm = canChangeDocuments
+        ? `<form class="solicitation-documents-form" data-id="${esc(row.id)}"><label for="documentosAdicionais">Adicionar documentos PDF (opcional)</label><input id="documentosAdicionais" type="file" accept="application/pdf,.pdf" multiple><small>Até 10 arquivos por envio, 10 MiB cada. A coleta encerra quando a solicitação passa para “Em preenchimento”.</small><button class="btn secondary" type="submit">Enviar documentos</button><p class="message" role="status"></p></form>`
+        : '<p class="muted">A coleta de documentos está encerrada.</p>';
+      out.innerHTML = `<dl class="detail-list"><dt>Tipo</dt><dd>Solicitação PAEE</dd><dt>Solicitação</dt><dd>${esc(row.id)}</dd><dt>Aluno</dt><dd>${esc(row.aluno_nome)} (${esc(row.matricula)})</dd><dt>Motivo</dt><dd>${esc(row.motivo)}</dd><dt>Status</dt><dd>${esc(statusLabel(row.status))}</dd><dt>Categoria</dt><dd>${esc(row.categoria_funcional)}</dd><dt>Criado em</dt><dd>${dateText(row.criado_em)}</dd><dt>Formulário</dt><dd>${esc(row.formulario_id)}</dd></dl><h4>Documentos anexados</h4>${attachmentList}${uploadForm}`;
+    } catch (error) {
+      out.textContent = errorMessage(error);
+    }
+  };
+
   getElement<HTMLInputElement>('search')?.addEventListener('input', filterTickets);
   getElement<HTMLSelectElement>('filter')?.addEventListener('change', filterTickets);
   getElement<HTMLElement>('tickets')?.addEventListener('click', async event => {
     if (!(event.target instanceof Element)) return;
     const button = event.target.closest<HTMLButtonElement>('.details-ticket');
     if (!button) return;
-    const panel = getElement<HTMLElement>('detalhesChamado');
-    const out = getElement<HTMLElement>('detalhesChamadoConteudo');
     const id = button.dataset.id;
-    if (!panel || !out || !id) return;
-    try {
-      const row = await obterSolicitacao(id);
-      out.innerHTML = `<dl class="detail-list"><dt>Solicitação</dt><dd>${esc(row.id)}</dd><dt>Aluno</dt><dd>${esc(row.aluno_nome)} (${esc(row.matricula)})</dd><dt>Motivo</dt><dd>${esc(row.motivo)}</dd><dt>Status</dt><dd>${esc(statusLabel(row.status))}</dd><dt>Categoria</dt><dd>${esc(row.categoria_funcional)}</dd><dt>Criado em</dt><dd>${dateText(row.criado_em)}</dd><dt>Formulário</dt><dd>${esc(row.formulario_id)}</dd></dl>`;
-      panel.hidden = false;
-    } catch (error) { out.textContent = errorMessage(error); panel.hidden = false; }
+    if (id) await showDetails(id);
+  });
+  panel?.addEventListener('click', async event => {
+    if (!(event.target instanceof Element) || !selectedSolicitationId) return;
+    const downloadButton = event.target.closest<HTMLButtonElement>(
+      '.download-solicitation-document',
+    );
+    if (downloadButton?.dataset.id) {
+      downloadButton.disabled = true;
+      try {
+        const blob = await baixarAnexoSolicitacao(
+          selectedSolicitationId,
+          downloadButton.dataset.id,
+        );
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = downloadButton.dataset.name || 'documento.pdf';
+        link.hidden = true;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 0);
+      } catch (error) {
+        if (out) out.insertAdjacentText('beforeend', ` ${errorMessage(error)}`);
+      } finally {
+        downloadButton.disabled = false;
+      }
+      return;
+    }
+
+    const removeButton = event.target.closest<HTMLButtonElement>(
+      '.remove-solicitation-document',
+    );
+    if (removeButton?.dataset.id) {
+      removeButton.disabled = true;
+      try {
+        await removerAnexoSolicitacao(
+          selectedSolicitationId,
+          removeButton.dataset.id,
+        );
+        await showDetails(selectedSolicitationId);
+      } catch (error) {
+        if (out) out.insertAdjacentText('beforeend', ` ${errorMessage(error)}`);
+        removeButton.disabled = false;
+      }
+    }
+  });
+  panel?.addEventListener('submit', event => {
+    if (!(event.target instanceof HTMLFormElement) ||
+      !event.target.matches('.solicitation-documents-form')) return;
+    event.preventDefault();
+    const form = event.target;
+    const id = form.dataset.id;
+    const files = Array.from(
+      form.querySelector<HTMLInputElement>('input[type="file"]')?.files || [],
+    );
+    if (!id || files.length === 0) {
+      formMessage(form, 'Selecione ao menos um PDF para enviar.');
+      return;
+    }
+    void once(form, async () => {
+      try {
+        await enviarAnexosSolicitacao(id, files);
+        await showDetails(id);
+      } catch (error) {
+        formMessage(form, errorMessage(error));
+      }
+    });
   });
   getElement<HTMLElement>('tickets')?.addEventListener('change', async event => {
     if (!(event.target instanceof Element)) return;
@@ -1430,8 +2060,6 @@ async function exportReports() {
       { key: 'materia', label: 'Matéria' },
       { key: 'data_relatorio', label: 'Data do relatório' },
       { key: 'titulo', label: 'Título' },
-      { key: 'data_inicio', label: 'Data inicial' },
-      { key: 'data_fim', label: 'Data final' },
       { key: 'avaliacoes', label: 'Avaliações' },
       { key: 'descricao', label: 'Descrição' },
     ];

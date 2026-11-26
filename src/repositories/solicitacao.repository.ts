@@ -109,6 +109,7 @@ interface SolicitacaoListaRow extends QueryResultRow {
 
 interface SolicitacaoDetalheRow extends SolicitacaoListaRow {
   formulario_public_id: string;
+  documentos_editaveis: boolean;
 }
 
 interface SolicitacaoStatusRow extends QueryResultRow {
@@ -380,6 +381,7 @@ export class SolicitacaoRepository implements SolicitacaoStore {
      s.status,
      s.criado_em,
      s.atualizado_em,
+     s.documentacao_encerrada_em IS NULL AS documentos_editaveis,
      f.public_id::text AS formulario_public_id
      FROM public.solicitacoes AS s
      JOIN public.alunos AS a
@@ -429,6 +431,7 @@ export class SolicitacaoRepository implements SolicitacaoStore {
       formularioPublicIdPrefix,
       row.formulario_public_id,
     ),
+    documentosEditaveis: row.documentos_editaveis,
     };
   }
 
@@ -666,7 +669,13 @@ export class SolicitacaoRepository implements SolicitacaoStore {
     const updatedSolicitation =
       await client.query<SolicitacaoAtualizadaRow>(
         `UPDATE public.solicitacoes
-         SET status = $1, atualizado_em = NOW()
+             SET status = $1::varchar,
+             documentacao_encerrada_em = CASE
+                   WHEN $1::varchar = 'EM_PREENCHIMENTO'
+                 THEN COALESCE(documentacao_encerrada_em, NOW())
+               ELSE documentacao_encerrada_em
+             END,
+             atualizado_em = NOW()
          WHERE id_solicitacao = $2
            AND status = $3
          RETURNING public_id::text AS public_id, status, atualizado_em`,

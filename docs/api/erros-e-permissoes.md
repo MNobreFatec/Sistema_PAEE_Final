@@ -66,10 +66,11 @@ Nunca retornar stack trace, SQL, caminho local, credencial, token, hash de senha
 | Listar/consultar formulário | `401` | não | designação ativa e autoria | gestão | não |
 | Editar seção do formulário | `401` | não | designação ativa e autoria | não | não |
 | Assinar formulário | `401` | não | assistente autor, após coordenação | primeiro | não |
-| Aprovar formulário | `401` | não | não | sim, após as duas assinaturas | não |
 | Upload/download de anexo | `401` | não | designação ativa e autoria | gestão | não |
 | Criar relatório | `401` | não | designação ativa | não | não |
-| Listar relatórios | `401` | não | próprios | não | não |
+| Listar relatórios | `401` | não | próprios, com designação ativa | pendentes de revisão | não |
+| Revisar relatório | `401` | não | não | assinar ou devolver com parecer | não |
+| Finalizar relatório | `401` | não | assistente autor, com designação ativa | não | não |
 | Consultar estatísticas gerais/individuais | `401` | não | não | sim | não |
 | Enviar feedback | `401` | sim | não | não | não |
 | Consultar feedback | `401` | não | não | sim | não |

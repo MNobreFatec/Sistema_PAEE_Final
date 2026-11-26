@@ -7,7 +7,7 @@ Define criação/consulta de relatórios de acompanhamento, avaliações por asp
 ### `POST /api/v1/relatorios`
 
 **Acesso:** assistente autenticado com designação ativa para o aluno.
-**Objetivo:** registrar relatório de acompanhamento.
+**Objetivo:** salvar um relatório de acompanhamento como rascunho.
 
 **Payload:**
 
@@ -15,8 +15,6 @@ Define criação/consulta de relatórios de acompanhamento, avaliações por asp
 {
   "aluno_id": "alu_123",
   "data_relatorio": "2026-01-15",
-  "data_inicio": "2026-01-01",
-  "data_fim": "2026-01-15",
   "materia": "Matemática",
   "titulo": "Relatório mensal",
   "tipo": "Acompanhamento",
@@ -36,9 +34,9 @@ Define criação/consulta de relatórios de acompanhamento, avaliações por asp
 }
 ```
 
-`aluno_id` é ID público opaco, resolvido pelo servidor; matrícula não é chave de API. Autor, categoria snapshot, designação e timestamps vêm do servidor. Campos obrigatórios: `aluno_id`, `data_relatorio`, `materia`, `titulo`, `tipo`, `data_inicio`, `data_fim`, `descricao` não vazia e `avaliacoes`; `observacao` pode ser omitida ou vazia e é normalizada sem espaços externos. `situacao` é opcional e assume `Em andamento`. Não aceitar `responsavel` no corpo; ele é derivado do usuário autenticado.
+`aluno_id` é ID público opaco, resolvido pelo servidor; matrícula não é chave de API. Autor, categoria snapshot, designação e timestamps vêm do servidor. Campos obrigatórios: `aluno_id`, `data_relatorio`, `materia`, `titulo`, `tipo`, `descricao` não vazia e `avaliacoes`; `observacao` pode ser omitida ou vazia e é normalizada sem espaços externos. `situacao` é opcional e assume `Em andamento`. Não aceitar `responsavel` no corpo; ele é derivado do usuário autenticado.
 
-`materia` aceita até 120 caracteres; `titulo`, até 200; `tipo`, até 80 e somente `Atendimentos`, `Chamados`, `Acompanhamento` ou `Geral`; `situacao` aceita `Aberto`, `Em andamento` ou `Concluído`, e o valor legado `Todas` é normalizado para `Em andamento`; comentários por aspecto, até 2000 caracteres. Datas usam `YYYY-MM-DD`; `data_fim` não pode anteceder `data_inicio`. Não é exigido que `data_relatorio` esteja dentro do período. O aluno precisa ter categoria funcional válida:
+`materia` aceita até 120 caracteres; `titulo`, até 200; novos relatórios devem usar o tipo `Acompanhamento`; `situacao` aceita `Aberto`, `Em andamento` ou `Concluído`, e o valor legado `Todas` é normalizado para `Em andamento`; comentários por aspecto, até 2000 caracteres. `data_relatorio` usa `YYYY-MM-DD` e é a única data informada para o relatório. Por compatibilidade com o banco existente, as colunas legadas de início/fim recebem essa mesma data e não fazem parte do contrato da API. O aluno precisa ter categoria funcional válida:
 
 | Categoria | Aspectos obrigatórios |
 |---|---|
@@ -49,20 +47,97 @@ Define criação/consulta de relatórios de acompanhamento, avaliações por asp
 
 `avaliacoes` é um objeto indexado pelo código do aspecto e deve conter exatamente os dois aspectos da categoria do aluno. Cada nota é inteiro de 1 a 5; comentário é opcional e, se omitido, vira string vazia. A categoria é snapshot do servidor e não pode ser escolhida pelo cliente.
 
-**Resposta `201`:** relatório criado com os campos normalizados, dois aspectos avaliados, categoria snapshot, identificador público e data de criação.
+**Resposta `201`:** relatório salvo com os campos normalizados, dois aspectos avaliados, categoria snapshot, identificador público, `status_envio: "RASCUNHO"` e `enviado_em: null`.
 
 **Erros:** `400` payload/data/nota/aspecto inválido; `401`; `403` perfil sem permissão; `404` aluno inexistente ou sem designação ativa para o assistente; `409` categoria sem aspectos configurados ou conflito de estado.
 
 ### `GET /api/v1/relatorios`
 
-**Acesso:** assistente autenticado; retorna somente relatórios criados por esse assistente.
-**Objetivo:** listar relatórios para consulta/exportação.
+**Acesso:** assistente autenticado consulta relatórios de sua autoria somente enquanto tiver designação ativa para o aluno relacionado; coordenação consulta relatórios aguardando revisão.
+**Objetivo:** listar rascunhos, relatórios em revisão/assinatura e relatórios finalizados dentro do escopo atual do assistente, ou receber a fila da coordenação.
 
 **Parâmetros:** `limit` opcional (padrão `50`, máximo `100`) e `cursor` opaco opcional para solicitar a página seguinte. A ordenação é estável por data do relatório e ID público, ambos decrescentes.
 
 **Resposta `200`:** `{ "items": [...], "next_cursor": "..." }`. `next_cursor` é `null` quando não há outra página; `items` fica vazio quando não existem relatórios autorizados. A exportação CSV percorre as páginas até o fim.
 
 **Erros:** `400` limite/cursor inválido; `401`; `403`.
+
+### `PUT /api/v1/relatorios/:id`
+
+**Acesso:** assistente autor com designação ativa para o aluno.
+**Objetivo:** atualizar um rascunho próprio, inclusive após devolução da coordenação. O aluno associado é imutável; todas as demais informações e avaliações são substituídas na mesma transação.
+
+**Resposta `200`:** relatório atualizado e ainda em `RASCUNHO`.
+**Erros:** `400` payload ou aluno vinculado inválido; `401`; `403`; `404 RELATORIO_NAO_ENCONTRADO` quando o assistente não tem designação ativa; `409 RELATORIO_ENVIADO` quando o relatório não está em rascunho.
+
+### `POST /api/v1/relatorios/:id/enviar`
+
+**Acesso:** assistente autor com designação ativa, somente para um rascunho.
+**Objetivo:** encaminhar o relatório à coordenação para revisão. Um relatório devolvido volta a ser rascunho editável e pode ser enviado novamente.
+
+**Resposta `200`:** relatório com `status_envio: "ENVIADO_COORDENACAO"` e `enviado_em` preenchido.
+**Erros:** `401`; `403`; `404 RELATORIO_NAO_ENCONTRADO`; `409 RELATORIO_ENVIADO` se já encaminhado.
+
+### `POST /api/v1/relatorios/:id/revisao`
+
+**Acesso:** coordenação autenticada, somente para relatório com `status_envio: "ENVIADO_COORDENACAO"`.
+**Objetivo:** registrar a decisão de revisão.
+
+**Payload para aceitar e assinar:**
+
+```json
+{ "decisao": "ASSINAR" }
+```
+
+**Payload para devolver para correção:**
+
+```json
+{
+  "decisao": "REJEITAR",
+  "parecer": "Detalhe melhor as estratégias de apoio utilizadas."
+}
+```
+
+`parecer` é obrigatório ao rejeitar e aceita até 2.000 caracteres. A decisão e o parecer são registrados na auditoria. Ao aceitar, o relatório passa para `AGUARDANDO_ASSINATURA_ASSISTENTE`. Ao rejeitar, volta a `RASCUNHO`, preserva o parecer para o assistente e pode ser editado e reenviado; o próximo envio limpa o parecer atual, mantendo a auditoria anterior.
+
+**Resposta `200`:** relatório atualizado com `coordenador_id`, `coordenador_revisou_em`, `parecer_coordenacao` e o novo `status_envio`.
+**Erros:** `400` decisão ou parecer inválido; `401`; `403` perfil não autorizado; `404`; `409 RELATORIO_FORA_DE_REVISAO` se o relatório já não aguarda revisão.
+
+Para a decisão `ASSINAR`, a coordenação precisa primeiro anexar o PDF assinado na etapa atual. A decisão de devolver para correção não exige PDF.
+
+### `POST /api/v1/relatorios/:id/finalizar`
+
+**Acesso:** somente o assistente autor, com designação ativa para o aluno, quando o relatório está em `AGUARDANDO_ASSINATURA_ASSISTENTE`.
+**Objetivo:** registrar a assinatura final do assistente e concluir o ciclo.
+
+**Payload:** vazio.
+
+**Resposta `200`:** relatório com `status_envio: "FINALIZADO"` e `assistente_assinou_em` preenchido.
+**Erros:** `401`; `403`; `404 RELATORIO_NAO_ENCONTRADO` se não houver designação ativa ou o relatório estiver fora do escopo; `409 RELATORIO_FORA_DE_ASSINATURA` se a coordenação ainda não o aceitou.
+
+A assinatura final exige que o assistente autor anexe um PDF na etapa `AGUARDANDO_ASSINATURA_ASSISTENTE`; esse arquivo substitui o PDF da coordenação e permanece no histórico.
+
+### `POST /api/v1/relatorios/:id/anexo`
+
+**Acesso:** coordenação no estado `ENVIADO_COORDENACAO` ou assistente autor com designação ativa no estado `AGUARDANDO_ASSINATURA_ASSISTENTE`.
+**Objetivo:** enviar ou substituir o PDF assinado da etapa. Envie `multipart/form-data` com o campo `arquivo`; somente PDF de até 10 MiB é aceito.
+
+**Resposta `201`:** metadados públicos do PDF anexado. O caminho privado do Storage nunca é retornado.
+**Erros:** `400` arquivo ausente/inválido; `401`; `403`; `404 RELATORIO_NAO_ENCONTRADO`; `409 RELATORIO_FORA_DE_ASSINATURA` se o relatório não aguarda o perfil remetente.
+
+### `GET /api/v1/relatorios/:id/anexo` e `GET /api/v1/relatorios/:id/anexo/arquivo`
+
+**Acesso:** coordenação ou assistente autor com designação ativa.
+**Objetivo:** consultar metadados do arquivo atual (`anexo: null` quando ainda não existe) ou baixar o PDF privado. O endpoint de download envia `Cache-Control: private, no-store`.
+
+### `GET /api/v1/relatorios/historico/:alunoId`
+
+**Acesso:** coordenação.
+**Objetivo:** listar relatórios finalizados do aluno que têm PDF final, para consulta e download na tela de histórico.
+
+**Resposta `200`:** lista de relatórios com metadados do PDF final; não inclui caminhos internos do Storage.
+
+Relatórios que já existiam antes da migration `006` são tratados como enviados. A migration `007` acrescenta os estados e metadados para revisão e assinatura final. A API e o formulário só permitem criar novos relatórios do tipo `Acompanhamento`. Quando a designação de um assistente para o aluno é encerrada, os relatórios daquele aluno deixam de aparecer para ele e não podem ser editados, enviados ou finalizados.
 
 ## Estatísticas
 
@@ -198,7 +273,12 @@ Os IDs são públicos opacos; a resposta não contém o ID interno do usuário n
 - Categoria e aspectos são derivados do cadastro; payload com conjunto diferente dos dois aspectos esperados retorna `400`.
 - Nota não inteira ou fora de 1–5, comentário acima de 2000 caracteres e matéria acima de 120 retornam `400`.
 - Falha ao inserir avaliação não deixa relatório parcial.
-- Assistente não lista relatórios de outro assistente; coordenação não usa a rota de listagem de relatórios.
+- Assistente não lista relatórios sem designação ativa; coordenação lista somente relatórios enviados e pendentes de revisão.
+- Relatório recém-criado é rascunho; seu autor pode editá-lo até o envio.
+- Rejeição da coordenação devolve o relatório como rascunho editável e conserva o parecer até o reenvio.
+- Aceitação da coordenação exige a assinatura final do assistente autor antes de concluir.
+- Assistente sem designação ativa deixa de consultar e alterar os relatórios daquele aluno.
+- Relatórios novos de qualquer autor seguem o tipo `Acompanhamento`.
 - Estatísticas filtram por matéria, contam relatórios distintos e usam a fórmula definida.
 - Meses sem notas não aparecem como média zero.
 - Apenas coordenação consulta estatísticas/feedback; somente aluno, assistente e professor enviam feedback.

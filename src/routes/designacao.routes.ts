@@ -27,6 +27,13 @@ export function createDesignacaoRouter(
     authorize("COORDENADOR"),
     controller.listar,
   );
+  router.patch(
+    "/designacoes/:id/encerrar",
+    authenticate(auth),
+    requirePasswordChangeComplete(),
+    authorize("COORDENADOR"),
+    controller.encerrar,
+  );
   router.get(
     "/alunos",
     authenticate(auth),

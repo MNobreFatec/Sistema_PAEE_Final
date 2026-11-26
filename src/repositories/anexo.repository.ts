@@ -53,6 +53,11 @@ interface UsuarioRow extends QueryResultRow {
   perfil: string;
 }
 
+interface AssinaturaAtivaRow extends QueryResultRow {
+  usuario_id_interno: string;
+  papel_snapshot: string;
+}
+
 interface AnexoMetadataRow extends QueryResultRow {
   anexo_public_id: string;
   formulario_public_id: string;
@@ -175,21 +180,29 @@ export class AnexoRepository implements AnexoStore {
     actorId: string,
     perfil: "COORDENADOR" | "ASSISTENTE",
   ): Promise<void> {
-    if (
-      form.formulario_status !== "RASCUNHO" &&
-      form.formulario_status !== "EM_PREENCHIMENTO"
-    ) {
+    const unstarted =
+      (form.formulario_status === "RASCUNHO" ||
+        form.formulario_status === "EM_PREENCHIMENTO") &&
+      form.solicitacao_status === "EM_PREENCHIMENTO";
+    const signatures = await client.query<AssinaturaAtivaRow>(
+      `SELECT id_usuario::text AS usuario_id_interno, papel_snapshot
+       FROM public.assinaturas_formulario
+       WHERE id_formulario = $1
+       ORDER BY assinado_em DESC, id_assinatura DESC
+       LIMIT 1`,
+      [form.formulario_id_interno],
+    );
+    const latestSignature = signatures.rows[0];
+    const canReplaceAfterOwnSignature =
+      form.formulario_status === "AGUARDANDO_ASSINATURAS" &&
+      form.solicitacao_status === "AGUARDANDO_ASSINATURAS" &&
+      latestSignature?.usuario_id_interno === actorId &&
+      latestSignature.papel_snapshot === perfil;
+    if (!unstarted && !canReplaceAfterOwnSignature) {
       throw new ApiError(
         409,
         "FORMULARIO_BLOQUEADO",
-        "O anexo não pode ser alterado após uma assinatura.",
-      );
-    }
-    if (form.solicitacao_status !== "EM_PREENCHIMENTO") {
-      throw new ApiError(
-        409,
-        "SOLICITACAO_FORA_DE_ESTADO",
-        "A solicitação não está em preenchimento.",
+        "Somente o último perfil que assinou pode substituir o PDF enquanto as assinaturas estão em andamento.",
       );
     }
 
@@ -224,20 +237,6 @@ export class AnexoRepository implements AnexoStore {
       }
     }
 
-    const signatures = await client.query(
-      `SELECT 1
-       FROM public.assinaturas_formulario
-       WHERE id_formulario = $1
-       LIMIT 1`,
-      [form.formulario_id_interno],
-    );
-    if (signatures.rows.length > 0) {
-      throw new ApiError(
-        409,
-        "FORMULARIO_BLOQUEADO",
-        "O anexo não pode ser alterado após uma assinatura.",
-      );
-    }
   }
 
   async saveMetadata(

@@ -218,6 +218,25 @@ test("upload bloqueia perfil, estado ou assinatura incompatível antes do Storag
   );
   assert.equal(calls.puts.length, 0);
 
+  const signedByCurrentActor = createService({
+    form: createFormulario({
+      status: "AGUARDANDO_ASSINATURAS",
+      assinaturas: [{
+        id: "asi_44444444-4444-4444-8444-444444444444",
+        formularioId,
+        usuarioId: actorId,
+        papel: "ASSISTENTE",
+        assinadoEm: "2026-11-23T12:00:00.000Z",
+      }],
+    }),
+  });
+  await signedByCurrentActor.service.upload(formularioId, actor, {
+    buffer: pdf,
+    originalname: "assinado.pdf",
+    mimetype: "application/pdf",
+  });
+  assert.equal(signedByCurrentActor.calls.puts.length, 1);
+
   const unauthorized = createService();
   await assert.rejects(
     unauthorized.service.upload(
@@ -322,9 +341,11 @@ test("download não lê Storage quando o bucket do metadado diverge da configura
   assert.equal(storageReads, 0);
 });
 
-test("repositório grava metadados sob lock e reverte quando há assinatura", async () => {
+test("repositório grava metadados sob lock e permite substituir após a própria assinatura mais recente", async () => {
   const queries: string[] = [];
-  let signaturesExist = false;
+  let latestSignature: QueryResultRow | undefined;
+  let formularioStatus = "EM_PREENCHIMENTO";
+  let solicitacaoStatus = "EM_PREENCHIMENTO";
   let invalidContentType = false;
   let released = false;
   const client: FormularioQueryClient = {
@@ -336,10 +357,10 @@ test("repositório grava metadados sob lock e reverte quando há assinatura", as
           {
             formulario_id_interno: "form-internal",
             formulario_public_id: formularioId.slice(4),
-            formulario_status: "EM_PREENCHIMENTO",
+            formulario_status: formularioStatus,
             assistente_autor_id_interno: null,
             solicitacao_id_interno: "request-internal",
-            solicitacao_status: "EM_PREENCHIMENTO",
+            solicitacao_status: solicitacaoStatus,
             aluno_id_interno: "student-internal",
           },
         ];
@@ -354,7 +375,7 @@ test("repositório grava metadados sob lock e reverte quando há assinatura", as
       } else if (sql.includes("public.designacoes")) {
         rows = [{}];
       } else if (sql.includes("public.assinaturas_formulario")) {
-        rows = signaturesExist ? [{}] : [];
+        rows = latestSignature ? [latestSignature] : [];
       } else if (sql.includes("FROM public.anexos_formulario")) {
         rows = [
           {
@@ -424,7 +445,22 @@ test("repositório grava metadados sob lock e reverte quando há assinatura", as
   assert.equal(queries.at(-1), "COMMIT");
   assert.equal(released, true);
 
-  signaturesExist = true;
+  latestSignature = {
+    usuario_id_interno: "actor-internal",
+    papel_snapshot: "ASSISTENTE",
+  };
+  formularioStatus = "AGUARDANDO_ASSINATURAS";
+  solicitacaoStatus = "AGUARDANDO_ASSINATURAS";
+  queries.length = 0;
+  released = false;
+  const submittedAfterSignature = await repository.saveMetadata(input);
+  assert.equal(submittedAfterSignature.anexo.id, anexoId);
+  assert.equal(queries.at(-1), "COMMIT");
+
+  latestSignature = {
+    usuario_id_interno: "coordinator-internal",
+    papel_snapshot: "COORDENADOR",
+  };
   queries.length = 0;
   released = false;
   await assert.rejects(
@@ -437,7 +473,9 @@ test("repositório grava metadados sob lock e reverte quando há assinatura", as
   assert.equal(queries.at(-1), "ROLLBACK");
   assert.equal(released, true);
 
-  signaturesExist = false;
+  latestSignature = undefined;
+  formularioStatus = "EM_PREENCHIMENTO";
+  solicitacaoStatus = "EM_PREENCHIMENTO";
   invalidContentType = true;
   queries.length = 0;
   released = false;

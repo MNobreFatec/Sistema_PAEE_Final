@@ -1,4 +1,4 @@
-import { apiRequest } from "./api.js";
+import { apiRequest, apiRequestBlob, apiRequestVoid } from "./api.js";
 
 export type StatusSolicitacao =
   | "ABERTA"
@@ -27,6 +27,7 @@ export function isStatusSolicitacao(
 
 export interface SolicitacaoDto {
   id: string;
+  tipo: "SOLICITACAO_PAEE";
   aluno_id: string;
   aluno_nome: string;
   matricula: string;
@@ -39,10 +40,12 @@ export interface SolicitacaoDto {
 
 export interface SolicitacaoDetalheDto extends SolicitacaoDto {
   formulario_id: string;
+  documentos_editaveis: boolean;
 }
 
 export interface SolicitacaoCriadaDto {
   id: string;
+  tipo: "SOLICITACAO_PAEE";
   formulario_id: string;
   status: StatusSolicitacao;
   criado_em: string;
@@ -52,6 +55,14 @@ export interface SolicitacaoStatusAtualizadoDto {
   id: string;
   status: StatusSolicitacao;
   atualizado_em: string;
+}
+
+export interface AnexoSolicitacaoDto {
+  id: string;
+  nome: string;
+  content_type: "application/pdf";
+  tamanho_bytes: number;
+  enviado_em: string;
 }
 
 export interface AlunoAdministrativoDto {
@@ -85,6 +96,8 @@ export interface DesignacaoDto {
   assistente_nome: string;
   data_inicio: string;
   data_fim: string | null;
+  encerrada_em: string | null;
+  ativa: boolean;
   criado_em: string;
 }
 
@@ -101,16 +114,64 @@ export interface DesignacaoCriadaDto {
   assistente_id: string;
   data_inicio: string;
   data_fim: string | null;
+  encerrada_em: string | null;
+  ativa: boolean;
   criado_em: string;
 }
 
 export async function criarSolicitacao(input: {
+  tipo: "SOLICITACAO_PAEE";
   motivo: string;
 }): Promise<SolicitacaoCriadaDto> {
   return apiRequest<SolicitacaoCriadaDto>("/solicitacoes", {
     method: "POST",
     body: JSON.stringify(input),
   });
+}
+
+export function listarAnexosSolicitacao(
+  solicitacaoId: string,
+): Promise<AnexoSolicitacaoDto[]> {
+  return apiRequest<AnexoSolicitacaoDto[]>(
+    `/solicitacoes/${encodeURIComponent(solicitacaoId)}/anexos`,
+  );
+}
+
+export async function enviarAnexosSolicitacao(
+  solicitacaoId: string,
+  files: File[],
+): Promise<AnexoSolicitacaoDto[]> {
+  if (files.length === 0 || files.length > 10) {
+    throw new TypeError("Selecione de 1 a 10 arquivos PDF.");
+  }
+  const formData = new FormData();
+  files.forEach((file) => formData.append("arquivos", file));
+  return apiRequest<AnexoSolicitacaoDto[]>(
+    `/solicitacoes/${encodeURIComponent(solicitacaoId)}/anexos`,
+    {
+      method: "POST",
+      body: formData,
+    },
+  );
+}
+
+export function baixarAnexoSolicitacao(
+  solicitacaoId: string,
+  anexoId: string,
+): Promise<Blob> {
+  return apiRequestBlob(
+    `/solicitacoes/${encodeURIComponent(solicitacaoId)}/anexos/${encodeURIComponent(anexoId)}`,
+  );
+}
+
+export function removerAnexoSolicitacao(
+  solicitacaoId: string,
+  anexoId: string,
+): Promise<void> {
+  return apiRequestVoid(
+    `/solicitacoes/${encodeURIComponent(solicitacaoId)}/anexos/${encodeURIComponent(anexoId)}`,
+    { method: "DELETE" },
+  );
 }
 
 export function listarSolicitacoes(): Promise<SolicitacaoDto[]> {
@@ -167,4 +228,11 @@ export function criarDesignacao(
 
 export function listarDesignacoes(): Promise<DesignacaoDto[]> {
   return apiRequest<DesignacaoDto[]>("/designacoes");
+}
+
+export function encerrarDesignacao(id: string): Promise<DesignacaoDto> {
+  return apiRequest<DesignacaoDto>(
+    `/designacoes/${encodeURIComponent(id)}/encerrar`,
+    { method: "PATCH" },
+  );
 }

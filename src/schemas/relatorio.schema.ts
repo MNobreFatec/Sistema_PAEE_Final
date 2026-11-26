@@ -2,7 +2,6 @@ import { z } from "zod";
 import { ASPECTOS_AVALIACAO } from "../models/Formulario.js";
 import {
   SITUACOES_RELATORIO,
-  TIPOS_RELATORIO,
 } from "../models/Relatorio.js";
 import { dateOnlySchema } from "./date.schema.js";
 
@@ -46,25 +45,34 @@ export const criarRelatorioSchema = z
   .object({
     aluno_id: z.string().trim().min(1).max(80),
     data_relatorio: dateOnlySchema,
-    data_inicio: dateOnlySchema,
-    data_fim: dateOnlySchema,
     materia: z.string().trim().min(1).max(120),
     titulo: z.string().trim().min(1).max(200),
-    tipo: z.enum(TIPOS_RELATORIO),
+    tipo: z.literal("Acompanhamento"),
     descricao: z.string().trim().min(1),
     observacao: z.string().trim().default(""),
     situacao: situacaoInputSchema,
     avaliacoes: avaliacoesInputSchema,
   })
+  .strict();
+
+export type CriarRelatorioInput = z.infer<typeof criarRelatorioSchema>;
+
+export const decisaoRevisaoRelatorioSchema = z
+  .object({
+    decisao: z.enum(["ASSINAR", "REJEITAR"]),
+    parecer: z.string().trim().max(2_000).default(""),
+  })
   .strict()
   .superRefine((value, context) => {
-    if (value.data_fim < value.data_inicio) {
+    if (value.decisao === "REJEITAR" && !value.parecer) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ["data_fim"],
-        message: "A data final não pode ser anterior à inicial.",
+        path: ["parecer"],
+        message: "Informe o motivo da rejeição.",
       });
     }
   });
 
-export type CriarRelatorioInput = z.infer<typeof criarRelatorioSchema>;
+export type RevisaoRelatorioInput = z.infer<
+  typeof decisaoRevisaoRelatorioSchema
+>;

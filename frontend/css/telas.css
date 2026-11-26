@@ -731,3 +731,55 @@ body.portal .date {
 @media print {
   .sidebar, .top button, .actions, #relatorioForm, #relatoriosResultado, #exportarRelatorios { display: none !important; }
 }
+
+.report-print {
+  display: none;
+}
+
+.report-signing-controls {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+@media print {
+  body.printing-report .layout > *:not(main),
+  body.printing-report .content > *:not(.panel),
+  body.printing-report #relatorioAssinaturaForm,
+  body.printing-report #relatorioAssinaturaDetalhes,
+  body.printing-report #relatoriosAssinaturaResultado,
+  body.printing-report #formulariosResultado,
+  body.printing-report #formularioDetalhes,
+  body.printing-report .panel > :not(#relatorioImpressao) {
+    display: none !important;
+  }
+
+  body.printing-report #relatorioImpressao {
+    display: block !important;
+    color: #111;
+    font: 12pt Arial, sans-serif;
+  }
+
+  body.printing-report #relatorioImpressao h1 {
+    font-size: 20pt;
+  }
+
+  body.printing-report #relatorioImpressao h2 {
+    margin-top: 24px;
+    font-size: 14pt;
+  }
+
+  body.printing-report #relatorioImpressao dl {
+    display: grid;
+    grid-template-columns: 150px 1fr;
+    gap: 8px;
+  }
+
+  body.printing-report #relatorioImpressao dt {
+    font-weight: bold;
+  }
+
+  body.printing-report #relatorioImpressao footer {
+    margin-top: 60px;
+  }
+}
