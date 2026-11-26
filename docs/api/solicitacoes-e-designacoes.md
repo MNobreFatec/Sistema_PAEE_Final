@@ -16,7 +16,7 @@ Os estados públicos são `ABERTA`, `EM_ANALISE`, `EM_PREENCHIMENTO`, `AGUARDAND
 | `APROVADA` | `CONCLUIDA` | Coordenação |
 | `INDEFERIDA`, `CONCLUIDA` | nenhuma | estados terminais |
 
-`PATCH /solicitacoes/:id/status` permite à coordenação devolver uma solicitação de `AGUARDANDO_ASSINATURAS` para `EM_PREENCHIMENTO`. Essa devolução atualiza solicitação e formulário na mesma transação, invalida e audita todas as assinaturas anteriores e exige que o fluxo de assinaturas seja refeito após a correção. A transição para `AGUARDANDO_ASSINATURAS` e a transição para `APROVADA` continuam pertencendo aos fluxos transacionais de assinatura/aprovação.
+`PATCH /solicitacoes/:id/status` permite à coordenação devolver uma solicitação de `AGUARDANDO_ASSINATURAS` para `EM_PREENCHIMENTO`. Essa devolução atualiza solicitação e formulário na mesma transação, invalida e audita todas as assinaturas anteriores e exige que o fluxo de assinaturas seja refeito após a correção. A transição para `AGUARDANDO_ASSINATURAS` pertence à assinatura da coordenação; a assinatura final do assistente autor move formulário e solicitação para `APROVADO` e `APROVADA`, respectivamente.
 
 ## `POST /api/v1/solicitacoes`
 

@@ -1,12 +1,12 @@
 # Formulários, assinaturas e anexos
 
-Define o acesso ao formulário associado à solicitação, a edição de suas seções, o fluxo de assinaturas e o upload/download privado de PDF. Consolida sob `/api/v1` o fluxo funcional legado e complementa os contratos de [solicitações e designações](solicitacoes-e-designacoes.md), [autenticação](autenticacao-e-usuarios.md) e [erros/permissões](erros-e-permissoes.md).
+Define o acesso ao formulário associado à solicitação, o fluxo de assinaturas e o upload/download privado de PDF. As seções podem ser consultadas e preenchidas pela API, mas não são exigidas para assinar. Complementa os contratos de [solicitações e designações](solicitacoes-e-designacoes.md), [autenticação](autenticacao-e-usuarios.md) e [erros/permissões](erros-e-permissoes.md).
 
 ## Identificador e estados
 
-O `:id` da rota é um identificador público opaco, nunca uma chave interna do banco. A máquina de estados é `RASCUNHO` → `EM_PREENCHIMENTO` → `AGUARDANDO_ASSINATURAS` → `APROVADO`; contrato e schema do banco usam exatamente esses valores. A primeira seção salva move o formulário para `EM_PREENCHIMENTO`. A assinatura da coordenação move formulário e solicitação para `AGUARDANDO_ASSINATURAS`. A assinatura do assistente autor mantém esse estado até a aprovação final, que move o formulário para `APROVADO` e a solicitação para `APROVADA`.
+O `:id` da rota é um identificador público opaco, nunca uma chave interna do banco. A máquina de estados é `RASCUNHO` → `EM_PREENCHIMENTO` → `AGUARDANDO_ASSINATURAS` → `APROVADO`; contrato e schema do banco usam exatamente esses valores. A transição administrativa da solicitação para `EM_PREENCHIMENTO` também atualiza o formulário. A coordenação assina primeiro; nessa transação, o servidor vincula o assistente com designação ativa e move formulário e solicitação para `AGUARDANDO_ASSINATURAS`. Depois, somente esse assistente autor pode assinar; sua assinatura final move o formulário para `APROVADO` e a solicitação para `APROVADA` na mesma transação.
 
-Depois da primeira assinatura, a edição das seções fica bloqueada. O PDF é opcional; enquanto as assinaturas estão em andamento, somente o perfil que registrou a assinatura mais recente pode substituir o arquivo. A coordenação pode devolver a solicitação de `AGUARDANDO_ASSINATURAS` para `EM_PREENCHIMENTO`; essa transição invalida e audita as assinaturas existentes na mesma transação que atualiza solicitação e formulário. Após a correção, a coordenação e o assistente autor devem assinar novamente, nessa ordem. A devolução não preserva as assinaturas anteriores como aprovações do conteúdo revisado.
+As seções são opcionais e não precisam ser preenchidas para iniciar as assinaturas. Seções preenchidas antes da assinatura podem definir o autor; caso contrário, a assinatura da coordenação vincula a designação ativa do aluno. Depois da primeira assinatura, a edição das seções fica bloqueada. O PDF é opcional; enquanto as assinaturas estão em andamento, somente o perfil que registrou a assinatura mais recente pode substituir o arquivo. A coordenação pode devolver a solicitação de `AGUARDANDO_ASSINATURAS` para `EM_PREENCHIMENTO`; essa transição invalida e audita as assinaturas existentes na mesma transação que atualiza solicitação e formulário. Após a correção, a coordenação e o assistente autor devem assinar novamente, nessa ordem. A devolução não preserva as assinaturas anteriores como aprovações do conteúdo revisado.
 
 ## `GET /api/v1/formularios`
 
@@ -74,7 +74,7 @@ O nome da seção identifica um aspecto permitido para a categoria de deficiênc
 | `AUTISMO` | `socializacao`, `integracao_ambiente` |
 | `INTELECTUAL` | `compreensao_conteudo`, `comportamento_sala` |
 
-Cada seção exige exatamente `nota` (inteiro de 1 a 5) e `comentario` (texto livre de até 2.000 caracteres; pode ser vazio). A API rejeita campos adicionais e aspectos não permitidos para a categoria do aluno. A coordenação só pode iniciar a assinatura depois que ao menos uma seção válida tiver sido salva, o que também define o assistente autor. Identidade do editor, estado e timestamps são derivados pelo servidor.
+Cada seção exige exatamente `nota` (inteiro de 1 a 5) e `comentario` (texto livre de até 2.000 caracteres; pode ser vazio). A API rejeita campos adicionais e aspectos não permitidos para a categoria do aluno. Se uma seção for salva antes da assinatura, ela também pode definir o assistente autor. Identidade do editor, estado e timestamps são derivados pelo servidor.
 
 **Resposta `200`:** seção salva com nome, conteúdo normalizado e data de atualização.
 
@@ -95,20 +95,9 @@ Cada seção exige exatamente `nota` (inteiro de 1 a 5) e `comentario` (texto li
 }
 ```
 
-A coordenação só assina após o assistente designado ter salvo pelo menos uma seção. Na primeira assinatura, a API registra a assinatura e move formulário e solicitação para `AGUARDANDO_ASSINATURAS` na mesma transação. O assistente autor assina depois, com designação ativa revalidada na transação; o estado permanece `AGUARDANDO_ASSINATURAS` até a aprovação. Cada usuário pode assinar uma vez por formulário. Essas assinaturas comprovam ação de uma sessão autenticada; não são assinatura digital criptográfica nem atestado de validade jurídica.
+A coordenação pode assinar sem seções preenchidas, desde que a solicitação esteja em `EM_PREENCHIMENTO` e exista exatamente uma designação ativa para o aluno. A primeira assinatura registra também o assistente autor e move formulário e solicitação para `AGUARDANDO_ASSINATURAS` na mesma transação. O assistente autor assina depois, com a designação revalidada na transação; essa assinatura final move formulário para `APROVADO` e solicitação para `APROVADA`. Cada usuário pode assinar uma vez por formulário. Essas assinaturas comprovam ação de uma sessão autenticada; não são assinatura digital criptográfica nem atestado de validade jurídica.
 
 **Erros:** `401`; `403` ator/perfil/designação inválidos; `404`; `409` ordem incorreta, duplicidade, estado incompatível ou pré-condições incompletas.
-
-## `POST /api/v1/formularios/:id/aprovacao`
-
-**Acesso:** coordenação.
-**Objetivo:** finalizar formulário e solicitação após as assinaturas válidas da coordenação e do assistente autor, nessa ordem.
-
-**Payload:** vazio.
-
-**Resposta `200`:** DTO do formulário com status `APROVADO`; formulário e solicitação são atualizados atomicamente para `APROVADO` e `APROVADA`, respectivamente, somente depois de confirmar as duas assinaturas e a autoria do assistente. Repetir a aprovação de formulário já aprovado retorna o mesmo recurso, sem criar nova assinatura nem novos efeitos.
-
-**Erros:** `401`; `403`; `404`; `409` assinatura ausente, assinante incorreto ou transição inválida.
 
 ## `POST /api/v1/formularios/:id/anexos`
 
@@ -149,9 +138,8 @@ Configure `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` somente no ambiente do ba
 
 - Consulta/listagem respeita coordenação, designação ativa e autoria.
 - Seção inválida ou enviada por perfil não autorizado não é persistida.
-- A primeira seção válida define o autor; uma seção salva é suficiente para iniciar assinatura.
-- Coordenação assina primeiro; somente o assistente autor designado pode assinar depois.
-- Assinatura/aprovação atualizam formulário e solicitação sem estado parcial; repetir aprovação é idempotente.
+- A assinatura da coordenação funciona sem seções e vincula a designação ativa; somente esse assistente pode assinar depois.
+- As duas assinaturas atualizam formulário e solicitação sem estado parcial; a assinatura final do assistente conclui o fluxo.
 - Edição de seções após assinatura resulta em `409`; o envio de PDF é opcional e só o último perfil que assinou pode substituir o arquivo durante o fluxo de assinaturas.
 - Upload valida conteúdo PDF real, limite de 10 MiB e mantém somente um anexo privado.
 - Download revalida autorização e não revela chave/caminho/URL pública.

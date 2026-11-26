@@ -27,7 +27,7 @@
 | `designacoes` | Assistente designado ao aluno por período, com encerramento antecipado preservado. | BIGINT identity | Aluno, assistente e criador. |
 | `formularios` | Plano associado à solicitação. | BIGINT identity | Solicitação, autor, aprovador, seções, assinaturas e anexo. |
 | `formulario_secoes` | Conteúdo nomeado editável. | BIGINT identity | Formulário e último editor. |
-| `relatorios` | Acompanhamento, matéria, período, situação e estado de envio como rascunho ou encaminhado. | BIGINT identity | Aluno, assistente, designação e categoria. |
+| `relatorios` | Acompanhamento, matéria, data, situação, revisão/assinaturas e metadados do PDF privado mais recente. | BIGINT identity | Aluno, assistente, designação, categoria, revisor e remetente do arquivo. |
 | `avaliacoes_relatorio` | Nota de 1 a 5 por aspecto. | BIGINT identity | Relatório e aspecto. |
 | `assinaturas_formulario` | Assinatura da coordenação ou assistente autor. | BIGINT identity | Formulário e usuário. |
 | `anexos_formulario` | Metadados de único PDF privado. | BIGINT identity | Formulário e remetente. |
@@ -60,7 +60,10 @@
 - Um formulário tem no máximo um anexo.
 - Documentos de solicitação são opcionais e não podem ser alterados após o início do preenchimento.
 - Relatórios existentes são considerados enviados; novos relatórios começam como rascunhos do tipo `Acompanhamento`.
-- Designação encerrada mantém o registro e deixa de autorizar operações subsequentes do assistente.
+- O contrato de relatório usa somente `data_relatorio`; as colunas legadas de início/fim são mantidas para compatibilidade e recebem o mesmo valor da data do relatório.
+- Relatórios seguem `RASCUNHO`, `ENVIADO_COORDENACAO`, `AGUARDANDO_ASSINATURA_ASSISTENTE` e `FINALIZADO`; rejeição mantém o rascunho editável com parecer até o reenvio.
+- A coordenação e o assistente anexam um PDF privado em suas respectivas etapas antes de assinar; cada novo arquivo substitui o anterior. O PDF final do assistente permanece associado ao relatório e aparece no histórico do aluno.
+- Designação encerrada mantém o registro e deixa de autorizar a consulta ou alteração dos relatórios do aluno pelo assistente.
 - Data final da designação não pode anteceder a data inicial.
 - Sobreposição por aluno é rejeitada pelo backend; exclusão PostgreSQL fica para
   validação posterior de concorrência.
