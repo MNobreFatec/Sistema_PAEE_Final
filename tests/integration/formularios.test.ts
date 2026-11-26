@@ -277,6 +277,12 @@ test(
         solicitacoes: new SolicitacaoService(
           new SolicitacaoRepository(pool),
         ),
+        anexosSolicitacao: {
+          async listar() { throw new Error("Documentos de solicitação não usados neste teste."); },
+          async enviar() { throw new Error("Documentos de solicitação não usados neste teste."); },
+          async baixar() { throw new Error("Documentos de solicitação não usados neste teste."); },
+          async remover() { throw new Error("Documentos de solicitação não usados neste teste."); },
+        },
         designacoes: new DesignacaoService(
           new DesignacaoRepository(pool),
         ),
@@ -294,6 +300,12 @@ test(
           async listar() {
             return { items: [], nextCursor: null };
           },
+        },
+        relatorioArquivos: {
+          async upload() { throw new Error("PDF de relatório não usado neste teste."); },
+          async metadata() { return null; },
+          async download() { throw new Error("PDF de relatório não usado neste teste."); },
+          async studentHistory() { return []; },
         },
         estatisticas: {
           async consultarGeral() {
@@ -421,50 +433,7 @@ test(
       });
       assert.equal(outOfScope.status, 404);
 
-      const invalidSection = await fetch(
-        `${formPath}/secoes/socializacao`,
-        {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${assistantToken}`,
-          },
-          body: JSON.stringify({
-            conteudo: { nota: 6, comentario: "Nota fora do limite." },
-          }),
-        },
-      );
-      assert.equal(invalidSection.status, 400);
-
-      const sectionPath = `${formPath}/secoes/socializacao`;
-      const savedSection = await fetch(sectionPath, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${assistantToken}`,
-        },
-        body: JSON.stringify({
-          conteudo: { nota: 4, comentario: "Conteúdo sintético de integração." },
-        }),
-      });
-      assert.equal(savedSection.status, 200);
-
-      const sectionRow = await pool.query<{
-        atualizado_por: string;
-        nota: number;
-      }>(
-        `SELECT secao.atualizado_por::text AS atualizado_por,
-                (secao.conteudo ->> 'nota')::int AS nota
-         FROM public.formulario_secoes AS secao
-         JOIN public.formularios AS formulario
-           ON formulario.id_formulario = secao.id_formulario
-         WHERE formulario.public_id = $1::uuid
-           AND secao.nome_secao = 'socializacao'`,
-        [solicitation.formulario_id.slice("frm_".length)],
-      );
-      assert.equal(sectionRow.rows.length, 1);
-      assert.equal(sectionRow.rows[0]?.atualizado_por, assistant.id);
-      assert.equal(sectionRow.rows[0]?.nota, 4);
+      assert.deepEqual(formBeforeEdit.secoes, []);
 
       const pdf = Buffer.from("%PDF-1.7\nsynthetic integration file");
       async function uploadPdf(filename: string): Promise<Response> {
@@ -522,18 +491,6 @@ test(
       assert.equal(blockedUpload.status, 409);
       assert.equal(storage.uploadedPaths.size, 1);
 
-      const blockedEdit = await fetch(sectionPath, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${assistantToken}`,
-        },
-        body: JSON.stringify({
-          conteudo: { nota: 2, comentario: "Não deve substituir a seção." },
-        }),
-      });
-      assert.equal(blockedEdit.status, 409);
-
       const assistantSignature = await fetch(
         `${formPath}/assinaturas`,
         {
@@ -547,16 +504,11 @@ test(
       );
       assert.equal(assistantSignature.status, 201);
 
-      const approval = await fetch(`${formPath}/aprovacao`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${coordinatorToken}`,
-        },
-        body: "{}",
+      const approvedResponse = await fetch(formPath, {
+        headers: { Authorization: `Bearer ${assistantToken}` },
       });
-      assert.equal(approval.status, 200);
-      const approvedForm = await approval.json();
+      assert.equal(approvedResponse.status, 200);
+      const approvedForm = await approvedResponse.json();
       assert.equal(approvedForm.status, "APROVADO");
       assert.equal(approvedForm.assinaturas.length, 2);
 
@@ -566,6 +518,7 @@ test(
         assinatura_count: number;
         anexo_count: number;
         anexo_path: string;
+        aprovado_por: string;
       }>(
         `SELECT
            formulario.status AS formulario_status,
@@ -578,7 +531,8 @@ test(
             WHERE anexo.id_formulario = formulario.id_formulario) AS anexo_count,
            (SELECT storage_path
             FROM public.anexos_formulario AS anexo
-            WHERE anexo.id_formulario = formulario.id_formulario) AS anexo_path
+            WHERE anexo.id_formulario = formulario.id_formulario) AS anexo_path,
+           formulario.aprovado_por::text AS aprovado_por
          FROM public.formularios AS formulario
          JOIN public.solicitacoes AS solicitacao
            ON solicitacao.id_solicitacao = formulario.id_solicitacao
@@ -591,6 +545,7 @@ test(
         assinatura_count: 2,
         anexo_count: 1,
         anexo_path: [...storage.uploadedPaths][0],
+        aprovado_por: assistant.id,
       });
     } finally {
       for (const objectPath of storage.uploadedPaths) {

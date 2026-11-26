@@ -43,7 +43,7 @@
       <span class="symbol">
        ▤
       </span>
-      Criar relat&oacute;rio
+      Relat&oacute;rios
      </a>
      <a class="active" href="lista_chamados.html" aria-current="page">
       <span class="symbol">
@@ -57,7 +57,6 @@
       </span>
       Dashboard
      </a>
-     <a href="solicitacao_paee.html"><span class="symbol">＋</span>Solicitação PAEE</a>
      <a href="historico.html"><span class="symbol">◷</span>Histórico</a>
      <a href="designacao_assistente.html"><span class="symbol">♙</span>Designações</a>
      <a href="assinaturas.html"><span class="symbol">✓</span>Assinaturas</a>
@@ -77,7 +76,6 @@
       <p>
        Consulte e acompanhe as solicita&ccedil;&otilde;es registradas.
       </p>
-      <p data-role-only="ALUNO"><a class="btn" href="solicitacao_paee.html">＋ Abrir novo chamado</a></p>
      </div>
      <div class="date" id="date">
      </div>
@@ -88,17 +86,27 @@
      <form id="solicitacaoForm">
       <div class="form-grid">
        <div class="field">
+        <label for="tipoChamado">Tipo de chamado</label>
+        <select id="tipoChamado" name="tipo" required>
+         <option value="SOLICITACAO_PAEE" selected>Solicitação PAEE</option>
+        </select>
+       </div>
+       <div class="field">
         <label for="matricula">Matrícula do perfil</label>
         <input id="matricula" name="matricula" type="text" readonly aria-describedby="matriculaAjuda">
-        <small id="matriculaAjuda">Identidade obtida do perfil autenticado; não é enviada na solicitação.</small>
        </div>
        <div class="field full">
         <label for="motivo">Descrição do chamado</label>
         <textarea id="motivo" name="motivo" minlength="5" required placeholder="Descreva a solicitação ou necessidade do aluno..."></textarea>
        </div>
+       <div class="field full">
+        <label for="documentosSolicitacao">Documentos da solicitação (opcional)</label>
+        <input id="documentosSolicitacao" name="arquivos" type="file" accept="application/pdf,.pdf" multiple>
+        <small>PDF, até 10 MiB por arquivo. Você poderá adicionar ou remover documentos enquanto a solicitação estiver aberta ou em análise.</small>
+       </div>
       </div>
       <p class="actions">
-       <button class="btn" type="submit">Enviar chamado</button>
+       <button class="btn" type="submit">Enviar solicitação PAEE</button>
        <button class="btn secondary" type="reset">Limpar campos</button>
       </p>
       <p class="message" role="status" aria-live="polite"></p>

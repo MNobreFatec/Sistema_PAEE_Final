@@ -21,6 +21,10 @@ export interface DesignacaoServicePort {
     input: CriarDesignacaoInput,
   ): Promise<DesignacaoCriada>;
   listar(ator: DesignacaoAtor): Promise<DesignacaoListaItem[]>;
+  encerrar(
+    ator: DesignacaoAtor,
+    designacaoId: string,
+  ): Promise<DesignacaoListaItem>;
   listarAlunos(ator: DesignacaoAtor): Promise<AlunoAdministrativo[]>;
   listarAlunosDesignados(ator: DesignacaoAtor): Promise<AlunoDesignado[]>;
 }
@@ -70,6 +74,14 @@ export class DesignacaoService implements DesignacaoServicePort {
   listar(ator: DesignacaoAtor): Promise<DesignacaoListaItem[]> {
     exigirPerfil(ator, "COORDENADOR");
     return this.designacoes.listAll();
+  }
+
+  encerrar(
+    ator: DesignacaoAtor,
+    designacaoId: string,
+  ): Promise<DesignacaoListaItem> {
+    exigirPerfil(ator, "COORDENADOR");
+    return this.designacoes.end(ator.id, designacaoId);
   }
 
   listarAlunos(ator: DesignacaoAtor): Promise<AlunoAdministrativo[]> {

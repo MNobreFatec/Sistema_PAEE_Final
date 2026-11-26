@@ -34,6 +34,9 @@ let designacaoCreateActorId: string | undefined;
 let designacaoCreateAlunoId: string | undefined;
 let designacaoCreateAssistenteId: string | undefined;
 let designacaoListCalls = 0;
+let designacaoEndCalls = 0;
+let designacaoEndActorId: string | undefined;
+let designacaoEndRequestedId: string | undefined;
 let studentListCalls = 0;
 let assignedStudentsCalls = 0;
 let assignedStudentsActorId: string | undefined;
@@ -135,12 +138,32 @@ const designacoes: DesignacaoServicePort = {
       assistenteId: input.assistenteId,
       dataInicio: input.dataInicio,
       dataFim: input.dataFim ?? null,
+      encerradaEm: null,
+      ativa: true,
       criadoEm: "2026-11-23T12:00:00.000Z",
     };
   },
   async listar() {
     designacaoListCalls += 1;
     return [];
+  },
+  async encerrar(ator, designacaoId) {
+    designacaoEndCalls += 1;
+    designacaoEndActorId = ator.id;
+    designacaoEndRequestedId = designacaoId;
+    return {
+      id: designacaoId,
+      alunoId: designacaoAlunoId,
+      alunoNome: "Aluno de teste",
+      matricula: "PAEE-017",
+      assistenteId,
+      assistenteNome: "Assistente de teste",
+      dataInicio: "2026-01-01",
+      dataFim: null,
+      encerradaEm: "2026-11-25T13:30:00.000Z",
+      ativa: false,
+      criadoEm: "2026-01-01T13:30:00.000Z",
+    };
   },
   async listarAlunos() {
     studentListCalls += 1;
@@ -231,19 +254,6 @@ const formularios: FormularioServicePort = {
       assinadoEm: "2026-11-23T12:40:00.000Z",
     };
   },
-  async aprovar(id) {
-    return {
-      id,
-      solicitacaoId: "sol_22222222-2222-4222-8222-222222222222",
-      assistenteAutorId: assistenteId,
-      status: "APROVADO",
-      criadoEm: "2026-11-23T12:00:00.000Z",
-      atualizadoEm: "2026-11-23T12:45:00.000Z",
-      secoes: [],
-      assinaturas: [],
-      anexo: null,
-    };
-  },
 };
 
 const anexos: AnexoServicePort = {
@@ -278,8 +288,6 @@ const relatorioFixture: Relatorio = {
   categoriaIdSnapshot: "10",
   categoriaFuncional: "AUTISMO",
   dataRelatorio: "2026-11-23",
-  dataInicio: "2026-11-01",
-  dataFim: "2026-11-23",
   materia: "Matemática",
   titulo: "Relatório mensal",
   tipo: "Acompanhamento",
@@ -287,6 +295,12 @@ const relatorioFixture: Relatorio = {
   observacao: "",
   camposEspecificos: {},
   situacao: "Em andamento",
+  statusEnvio: "RASCUNHO",
+  enviadoEm: null,
+  coordenadorRevisorId: null,
+  coordenadorRevisouEm: null,
+  parecerCoordenacao: null,
+  assistenteAssinouEm: null,
   criadoEm: "2026-11-23T12:00:00.000Z",
   avaliacoes: [
     {
@@ -315,6 +329,29 @@ const relatorios: RelatorioServicePort = {
     relatorioListActorId = ator.id;
     relatorioListQuery = query;
     return { items: [], nextCursor: null };
+  },
+  async atualizar() {
+    return relatorioFixture;
+  },
+  async enviar() {
+    return { ...relatorioFixture, statusEnvio: "ENVIADO_COORDENACAO", enviadoEm: "2026-11-25T13:30:00.000Z" };
+  },
+  async revisar() {
+    return {
+      ...relatorioFixture,
+      statusEnvio: "AGUARDANDO_ASSINATURA_ASSISTENTE",
+      coordenadorRevisorId: coordenadorId,
+      coordenadorRevisouEm: "2026-11-25T13:30:00.000Z",
+    };
+  },
+  async finalizar() {
+    return {
+      ...relatorioFixture,
+      statusEnvio: "FINALIZADO",
+      coordenadorRevisorId: coordenadorId,
+      coordenadorRevisouEm: "2026-11-25T13:30:00.000Z",
+      assistenteAssinouEm: "2026-11-25T13:40:00.000Z",
+    };
   },
 };
 
@@ -471,10 +508,22 @@ before(async () => {
     auth,
     users,
     solicitacoes,
+    anexosSolicitacao: {
+      async listar() { throw new Error("Listagem de documentos não esperada neste teste."); },
+      async enviar() { throw new Error("Envio de documentos não esperado neste teste."); },
+      async baixar() { throw new Error("Download de documento não esperado neste teste."); },
+      async remover() { throw new Error("Remoção de documento não esperada neste teste."); },
+    },
     designacoes,
     formularios,
     anexos,
     relatorios,
+    relatorioArquivos: {
+      async upload() { throw new Error("Upload de PDF de relatório não esperado neste teste."); },
+      async metadata() { return null; },
+      async download() { throw new Error("Download de PDF de relatório não esperado neste teste."); },
+      async studentHistory() { return []; },
+    },
     estatisticas,
     feedbacks,
   }).listen(0);
@@ -535,22 +584,24 @@ test("GET /usuarios/me usa a identidade autenticada, não um ID da query", async
   assert.equal(meRequestedId, alunoId);
 });
 
-test("relatórios exigem assistente e usam a identidade autenticada", async () => {
+test("relatórios distinguem o envio do assistente da consulta da coordenação", async () => {
   const anonymous = await fetch(`${baseUrl}/api/v1/relatorios`);
   assert.equal(anonymous.status, 401);
 
-  const forbidden = await fetch(`${baseUrl}/api/v1/relatorios`, {
+  const coordinatorList = await fetch(`${baseUrl}/api/v1/relatorios`, {
     headers: { Authorization: "Bearer coordenador-token" },
   });
-  assert.equal(forbidden.status, 403);
-  assert.equal(relatorioListCalls, 0);
+  assert.equal(coordinatorList.status, 200);
+  assert.deepEqual(await coordinatorList.json(), { items: [], next_cursor: null });
+  assert.equal(relatorioListCalls, 1);
+  assert.equal(relatorioListActorId, coordenadorId);
 
   const listed = await fetch(`${baseUrl}/api/v1/relatorios?assistente_id=${alunoId}&limit=2`, {
     headers: { Authorization: "Bearer assistente-token" },
   });
   assert.equal(listed.status, 200);
   assert.deepEqual(await listed.json(), { items: [], next_cursor: null });
-  assert.equal(relatorioListCalls, 1);
+  assert.equal(relatorioListCalls, 2);
   assert.equal(relatorioListActorId, assistenteId);
   assert.equal(Reflect.get(relatorioListQuery as object, "limit"), "2");
 
@@ -567,6 +618,8 @@ test("relatórios exigem assistente e usam a identidade autenticada", async () =
   assert.equal(result.id, relatorioFixture.id);
   assert.equal(result.assistente_autor_id, assistenteId);
   assert.equal(result.categoria_funcional, "AUTISMO");
+  assert.equal("data_inicio" in result, false);
+  assert.equal("data_fim" in result, false);
   assert.deepEqual(result.avaliacoes, {
     integracao_ambiente: { nota: 4, comentario: "" },
     socializacao: { nota: 5, comentario: "Progresso." },
@@ -575,6 +628,92 @@ test("relatórios exigem assistente e usam a identidade autenticada", async () =
   assert.equal("campos_especificos" in result, false);
   assert.equal(relatorioCreateCalls, 1);
   assert.equal(relatorioCreateActorId, assistenteId);
+
+  const updated = await fetch(
+    `${baseUrl}/api/v1/relatorios/${relatorioFixture.id}`,
+    {
+      method: "PUT",
+      headers: {
+        Authorization: "Bearer assistente-token",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        aluno_id: designacaoAlunoId,
+        data_relatorio: "2026-11-23",
+        materia: "Matemática",
+        titulo: "Relatório mensal",
+        tipo: "Acompanhamento",
+        descricao: "Acompanhamento do período.",
+        situacao: "Em andamento",
+        avaliacoes: {
+          integracao_ambiente: { nota: 4 },
+          socializacao: { nota: 5, comentario: "Progresso." },
+        },
+      }),
+    },
+  );
+  assert.equal(updated.status, 200);
+
+  const submitted = await fetch(
+    `${baseUrl}/api/v1/relatorios/${relatorioFixture.id}/enviar`,
+    {
+      method: "POST",
+      headers: { Authorization: "Bearer assistente-token" },
+    },
+  );
+  assert.equal(submitted.status, 200);
+  const submittedBody = await submitted.json();
+  assert.equal(submittedBody.status_envio, "ENVIADO_COORDENACAO");
+  assert.equal(submittedBody.enviado_em, "2026-11-25T13:30:00.000Z");
+
+  const forbiddenReview = await fetch(
+    `${baseUrl}/api/v1/relatorios/${relatorioFixture.id}/revisao`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer assistente-token",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ decisao: "ASSINAR" }),
+    },
+  );
+  assert.equal(forbiddenReview.status, 403);
+
+  const reviewed = await fetch(
+    `${baseUrl}/api/v1/relatorios/${relatorioFixture.id}/revisao`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer coordenador-token",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ decisao: "ASSINAR" }),
+    },
+  );
+  assert.equal(reviewed.status, 200);
+  assert.equal(
+    (await reviewed.json()).status_envio,
+    "AGUARDANDO_ASSINATURA_ASSISTENTE",
+  );
+
+  const forbiddenFinalize = await fetch(
+    `${baseUrl}/api/v1/relatorios/${relatorioFixture.id}/finalizar`,
+    {
+      method: "POST",
+      headers: { Authorization: "Bearer coordenador-token" },
+    },
+  );
+  assert.equal(forbiddenFinalize.status, 403);
+
+  const finalized = await fetch(
+    `${baseUrl}/api/v1/relatorios/${relatorioFixture.id}/finalizar`,
+    {
+      method: "POST",
+      headers: { Authorization: "Bearer assistente-token" },
+    },
+  );
+  assert.equal(finalized.status, 200);
+  assert.equal((await finalized.json()).status_envio, "FINALIZADO");
 });
 
 test("estatísticas exigem coordenação e encaminham filtros e IDs públicos", async () => {
@@ -791,6 +930,7 @@ test("POST /solicitacoes deriva a identidade do token e valida o motivo", async 
   assert.equal(created.status, 201);
   assert.deepEqual(body, {
     id: "sol_11111111-1111-4111-8111-111111111111",
+    tipo: "SOLICITACAO_PAEE",
     formulario_id: "frm_22222222-2222-4222-8222-222222222222",
     status: "ABERTA",
     criado_em: "2026-11-23T12:00:00.000Z",
@@ -955,12 +1095,38 @@ test("POST /designacoes exige coordenação e deriva a autoria da sessão", asyn
     assistente_id: assistenteId,
     data_inicio: "2026-02-01",
     data_fim: null,
+    encerrada_em: null,
+    ativa: true,
     criado_em: "2026-11-23T12:00:00.000Z",
   });
   assert.equal(designacaoCreateCalls, 1);
   assert.equal(designacaoCreateActorId, coordenadorId);
   assert.equal(designacaoCreateAlunoId, designacaoAlunoId);
   assert.equal(designacaoCreateAssistenteId, assistenteId);
+});
+
+test("PATCH /designacoes/:id/encerrar exige coordenação e mantém o histórico", async () => {
+  const path = "/api/v1/designacoes/des_11111111-1111-4111-8111-111111111111/encerrar";
+  const forbidden = await fetch(`${baseUrl}${path}`, {
+    method: "PATCH",
+    headers: { Authorization: "Bearer assistente-token" },
+  });
+  assert.equal(forbidden.status, 403);
+  assert.equal(designacaoEndCalls, 0);
+
+  const ended = await fetch(`${baseUrl}${path}`, {
+    method: "PATCH",
+    headers: { Authorization: "Bearer coordenador-token" },
+  });
+  assert.equal(ended.status, 200);
+  const body = await ended.json();
+  assert.equal(body.ativa, false);
+  assert.equal(body.encerrada_em, "2026-11-25T13:30:00.000Z");
+  assert.equal(designacaoEndActorId, coordenadorId);
+  assert.equal(
+    designacaoEndRequestedId,
+    "des_11111111-1111-4111-8111-111111111111",
+  );
 });
 
 test("GET /designacoes é administrativo e alunos-designados usa o assistente autenticado", async () => {
@@ -1084,7 +1250,7 @@ test("GET /formularios/:id protege o acesso e não expõe metadados internos", a
   assert.equal(formularioSectionsActorId, assistenteId);
 });
 
-test("assinatura e aprovação derivam identidade da sessão e protegem os perfis", async () => {
+test("assinaturas derivam identidade da sessão e removem a aprovação separada", async () => {
   const signaturePath = `/api/v1/formularios/${formularioId}/assinaturas`;
   const forbiddenSignature = await fetch(`${baseUrl}${signaturePath}`, {
     method: "POST",
@@ -1113,21 +1279,20 @@ test("assinatura e aprovação derivam identidade da sessão e protegem os perfi
     assinado_em: "2026-11-23T12:40:00.000Z",
   });
 
-  const approvalPath = `/api/v1/formularios/${formularioId}/aprovacao`;
-  const forbiddenApproval = await fetch(`${baseUrl}${approvalPath}`, {
+  const assistantSignature = await fetch(`${baseUrl}${signaturePath}`, {
     method: "POST",
     headers: { Authorization: "Bearer assistente-token" },
   });
-  assert.equal(forbiddenApproval.status, 403);
+  assert.equal(assistantSignature.status, 201);
 
-  const approval = await fetch(`${baseUrl}${approvalPath}`, {
-    method: "POST",
-    headers: { Authorization: "Bearer coordenador-token" },
-  });
-  assert.equal(approval.status, 200);
-  const body = await approval.json();
-  assert.equal(body.id, formularioId);
-  assert.equal(body.status, "APROVADO");
+  const obsoleteApproval = await fetch(
+    `${baseUrl}/api/v1/formularios/${formularioId}/aprovacao`,
+    {
+      method: "POST",
+      headers: { Authorization: "Bearer coordenador-token" },
+    },
+  );
+  assert.equal(obsoleteApproval.status, 404);
 });
 
 test("upload e download de anexo impõem perfil, limite e cabeçalhos privados", async () => {

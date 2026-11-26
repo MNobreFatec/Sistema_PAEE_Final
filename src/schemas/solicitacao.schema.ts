@@ -3,6 +3,7 @@ import { STATUS_SOLICITACAO } from "../models/Solicitacao.js";
 
 export const criarSolicitacaoSchema = z
   .object({
+    tipo: z.literal("SOLICITACAO_PAEE").default("SOLICITACAO_PAEE"),
     motivo: z.string().trim().min(5),
   })
   .strict();

@@ -52,6 +52,7 @@ export interface SolicitacaoListaItem {
 
 export interface SolicitacaoDetalhe extends SolicitacaoListaItem {
   formularioId: string;
+  documentosEditaveis: boolean;
 }
 
 export interface StatusSolicitacaoAtualizado {

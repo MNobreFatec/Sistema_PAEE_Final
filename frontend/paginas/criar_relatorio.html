@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta content="width=device-width,initial-scale=1" name="viewport">
   <title>
-   Cria&ccedil;&atilde;o de relat&oacute;rio | PAEE
+   Relat&oacute;rios | PAEE
   </title>
   <link href="../css/style.css" rel="stylesheet">
   <link href="../css/telas.css" rel="stylesheet">
@@ -43,7 +43,7 @@
       <span class="symbol">
        ▤
       </span>
-      Criar relat&oacute;rio
+      Relat&oacute;rios
      </a>
      <a class="" href="lista_chamados.html">
       <span class="symbol">
@@ -57,7 +57,6 @@
       </span>
       Dashboard
      </a>
-     <a href="solicitacao_paee.html"><span class="symbol">＋</span>Solicitação PAEE</a>
      <a href="historico.html"><span class="symbol">◷</span>Histórico</a>
      <a href="designacao_assistente.html"><span class="symbol">♙</span>Designações</a>
      <a href="assinaturas.html"><span class="symbol">✓</span>Assinaturas</a>
@@ -72,7 +71,7 @@
     <div class="top">
      <div>
       <h1>
-       Cria&ccedil;&atilde;o de relat&oacute;rio
+       Relat&oacute;rios
       </h1>
       <p>
        Organize e registre as informa&ccedil;&otilde;es dos atendimentos.
@@ -83,10 +82,12 @@
     </div>
     <section class="panel panel--wide">
      <h3>
-      Novo relat&oacute;rio
+      <span id="novoRelatorioTitulo">
+      Novo relat&oacute;rio de acompanhamento
+      </span>
      </h3>
-     <p class="muted">
-      Preencha os dados obrigatórios e envie para salvar o relatório no sistema. Os registros enviados aparecem na tabela abaixo.
+     <p id="relatorioInstrucao" class="muted">
+      Salve o relatório como rascunho e edite enquanto necessário. Quando estiver pronto, envie-o pela página Assinaturas; depois do envio, o conteúdo fica bloqueado.
      </p>
      <form id="relatorioForm" data-role-only="ASSISTENTE">
       <div class="form-grid">
@@ -107,20 +108,8 @@
          Tipo de relat&oacute;rio
         </label>
         <select id="tipo" required>
-         <option value="">
-          Selecione o tipo
-         </option>
-         <option value="Atendimentos">
-          Atendimentos
-         </option>
-         <option value="Chamados">
-          Chamados
-         </option>
-         <option value="Acompanhamento">
+         <option value="Acompanhamento" selected>
           Acompanhamento
-         </option>
-         <option value="Geral">
-          Geral
          </option>
         </select>
        </div>
@@ -137,18 +126,6 @@
         <input id="categoriaDeficienciaRelatorio" type="text" value="Selecione um aluno" readonly aria-live="polite">
        </div>
        <div class="field full"><div id="camposEspecificos" class="form-grid" aria-live="polite"></div></div>
-       <div class="field">
-        <label for="inicio">
-         Data inicial
-        </label>
-        <input id="inicio" required type="date">
-       </div>
-       <div class="field">
-        <label for="fim">
-         Data final
-        </label>
-        <input id="fim" required type="date">
-       </div>
        <div class="field">
         <label for="situacao">
          Situa&ccedil;&atilde;o
@@ -169,7 +146,7 @@
       </div>
       <p class="actions">
        <button class="btn" type="submit">
-        Enviar e salvar relatório
+        Salvar rascunho
        </button>
        <button class="btn secondary" type="reset">
         Limpar campos
@@ -178,7 +155,7 @@
       <p class="message" role="status" aria-live="polite"></p>
      </form>
     </section>
-    <section class="panel"><div class="top"><h3>Relatórios salvos</h3><button class="btn secondary" id="exportarRelatorios" type="button">Exportar CSV</button></div><div id="relatoriosResultado" class="table-wrap">Carregando relatórios...</div></section>
+    <section class="panel"><div class="top"><h3 id="relatoriosListaTitulo">Relatórios salvos</h3><button class="btn secondary" id="exportarRelatorios" type="button">Exportar CSV</button></div><div id="relatoriosResultado" class="table-wrap">Carregando relatórios...</div></section>
     <section class="panel" id="detalhesRelatorio" hidden aria-live="polite"><div class="top"><h3>Detalhes do relatório</h3><div class="actions"><button class="btn secondary" id="imprimirRelatorio" type="button">Imprimir / salvar PDF</button><button class="btn secondary" id="fecharDetalhesRelatorio" type="button">Fechar detalhes</button></div></div><div id="detalhesRelatorioConteudo"></div></section>
    </div>
   </div>

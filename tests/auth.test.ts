@@ -151,6 +151,12 @@ async function startApp(auth: AuthService): Promise<{
         throw new Error("Atualização de status não esperada neste teste.");
       },
     },
+    anexosSolicitacao: {
+      async listar() { throw new Error("Listagem de documentos não esperada neste teste."); },
+      async enviar() { throw new Error("Envio de documentos não esperado neste teste."); },
+      async baixar() { throw new Error("Download de documento não esperado neste teste."); },
+      async remover() { throw new Error("Remoção de documento não esperada neste teste."); },
+    },
     designacoes,
     formularios: {
       async listar() {
@@ -168,9 +174,6 @@ async function startApp(auth: AuthService): Promise<{
       async assinar() {
         throw new Error("Assinatura não esperada neste teste.");
       },
-      async aprovar() {
-        throw new Error("Aprovação não esperada neste teste.");
-      },
     },
     anexos: {
       async upload() {
@@ -187,6 +190,12 @@ async function startApp(auth: AuthService): Promise<{
       async listar() {
         return { items: [], nextCursor: null };
       },
+    },
+    relatorioArquivos: {
+      async upload() { throw new Error("Upload de PDF de relatório não esperado neste teste."); },
+      async metadata() { return null; },
+      async download() { throw new Error("Download de PDF de relatório não esperado neste teste."); },
+      async studentHistory() { return []; },
     },
     estatisticas: {
       async consultarGeral() {

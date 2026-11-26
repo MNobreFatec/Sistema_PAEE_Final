@@ -10,7 +10,6 @@ import {
   setAccessToken,
 } from "../frontend/js/api.js";
 import {
-  aprovarFormulario,
   assinarFormulario,
   baixarAnexoFormulario,
   enviarAnexoFormulario,
@@ -31,10 +30,16 @@ import {
   obterSolicitacao,
 } from "../frontend/js/solicitacoes-api.js";
 import {
+  baixarAnexoRelatorio,
   criarRelatorio,
+  enviarAnexoRelatorio,
+  finalizarRelatorio,
   listarRelatorios,
+  listarRelatoriosHistoricoAluno,
+  obterAnexoRelatorio,
   obterEstatisticasAluno,
   obterEstatisticasGerais,
+  revisarRelatorio,
 } from "../frontend/js/relatorios-api.js";
 import type {
   CriarRelatorioInput,
@@ -286,9 +291,6 @@ test("módulo de formulários usa contratos versionados para seção, assinatura
         assinado_em: "2026-11-24T12:05:00.000Z",
       }, { status: 201 });
     }
-    if (url.endsWith("/aprovacao") && method === "POST") {
-      return Response.json({ ...formDetail, status: "APROVADO" });
-    }
     if (url.endsWith("/anexos") && method === "POST") {
       return Response.json(formDetail.anexo, { status: 201 });
     }
@@ -309,7 +311,6 @@ test("módulo de formulários usa contratos versionados para seção, assinatura
     comentario: "Boa participação.",
   });
   assert.equal((await assinarFormulario(formId)).papel, "COORDENADOR");
-  assert.equal((await aprovarFormulario(formId)).status, "APROVADO");
 
   const file = new File(["%PDF-1.7\nsynthetic"], "laudo.pdf", {
     type: "application/pdf",
@@ -329,7 +330,6 @@ test("módulo de formulários usa contratos versionados para seção, assinatura
       [`/api/v1/formularios/${formId}`, "GET"],
       [`/api/v1/formularios/${formId}/secoes/socializacao`, "PUT"],
       [`/api/v1/formularios/${formId}/assinaturas`, "POST"],
-      [`/api/v1/formularios/${formId}/aprovacao`, "POST"],
       [`/api/v1/formularios/${formId}/anexos`, "POST"],
       [`/api/v1/formularios/${formId}/anexos/${attachmentId}`, "GET"],
     ],
@@ -338,8 +338,8 @@ test("módulo de formulários usa contratos versionados para seção, assinatura
     JSON.parse(String(requests[2]?.body)),
     { conteudo: { nota: 4, comentario: "Boa participação." } },
   );
-  assert.equal(requests[5]?.body instanceof FormData, true);
-  assert.equal(requests[5]?.headers.has("Content-Type"), false);
+  assert.equal(requests[4]?.body instanceof FormData, true);
+  assert.equal(requests[4]?.headers.has("Content-Type"), false);
 });
 
 test("módulo de formulários bloqueia upload inválido antes da chamada HTTP", async (context) => {
@@ -520,6 +520,76 @@ test("401 limpa a sessão e notifica que a autenticação expirou", async (conte
   assert.equal(browser.events[0]?.type, "paee:session-expired");
 });
 
+test("módulo de relatórios envia, consulta e baixa o PDF final sem expor o caminho", async (context) => {
+  const browser = installBrowserGlobals();
+  context.after(browser.restore);
+  setAccessToken("token-de-teste");
+  const reportId = "rel_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const studentId = "alu_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const requests: Array<{ url: string; method: string }> = [];
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    requests.push({ url, method });
+    if (method === "POST") {
+      assert.ok(init?.body instanceof FormData);
+      assert.equal(new Headers(init.headers).get("Content-Type"), null);
+      return Response.json({
+        nome: "assinado.pdf",
+        tamanho_bytes: 128,
+        enviado_em: "2026-11-25T12:00:00.000Z",
+        etapa: "ENVIADO_COORDENACAO",
+      }, { status: 201 });
+    }
+    if (url.endsWith("/anexo/arquivo")) {
+      return new Response("%PDF-1.7\nsynthetic");
+    }
+    if (url.endsWith("/anexo")) {
+      return Response.json({
+        anexo: {
+          nome: "assinado.pdf",
+          tamanho_bytes: 128,
+          enviado_em: "2026-11-25T12:00:00.000Z",
+          etapa: "ENVIADO_COORDENACAO",
+        },
+      });
+    }
+    return Response.json([{
+      id: reportId,
+      titulo: "Acompanhamento final",
+      data_relatorio: "2026-11-25",
+      anexo: {
+        nome: "assinado.pdf",
+        tamanho_bytes: 128,
+        enviado_em: "2026-11-25T12:00:00.000Z",
+        etapa: "AGUARDANDO_ASSINATURA_ASSISTENTE",
+      },
+    }]);
+  };
+
+  assert.equal(
+    await obterAnexoRelatorio(reportId).then(file => file?.nome),
+    "assinado.pdf",
+  );
+  const uploaded = await enviarAnexoRelatorio(
+    reportId,
+    new File(["%PDF-1.7"], "assinado.pdf", { type: "application/pdf" }),
+  );
+  assert.equal(uploaded.etapa, "ENVIADO_COORDENACAO");
+  assert.match(await (await baixarAnexoRelatorio(reportId)).text(), /%PDF-1.7/);
+  const history = await listarRelatoriosHistoricoAluno(studentId);
+  assert.equal(history[0]?.anexo.nome, "assinado.pdf");
+  assert.deepEqual(
+    requests.map(({ url, method }) => [url, method]),
+    [
+      [`/api/v1/relatorios/${reportId}/anexo`, "GET"],
+      [`/api/v1/relatorios/${reportId}/anexo`, "POST"],
+      [`/api/v1/relatorios/${reportId}/anexo/arquivo`, "GET"],
+      [`/api/v1/relatorios/historico/${studentId}`, "GET"],
+    ],
+  );
+});
+
 test("módulos de relatórios e feedback usam os contratos versionados", async (context) => {
   const browser = installBrowserGlobals();
   context.after(browser.restore);
@@ -531,14 +601,18 @@ test("módulos de relatórios e feedback usam os contratos versionados", async (
     aluno_id: alunoId,
     categoria_funcional: "AUTISMO",
     data_relatorio: "2026-11-24",
-    data_inicio: "2026-11-01",
-    data_fim: "2026-11-24",
     materia: "Matemática",
     titulo: "Acompanhamento mensal",
     tipo: "Acompanhamento",
     descricao: "Descrição do acompanhamento.",
     observacao: "",
     situacao: "Em andamento",
+    status_envio: "RASCUNHO",
+    enviado_em: null,
+    coordenador_id: null,
+    coordenador_revisou_em: null,
+    parecer_coordenacao: null,
+    assistente_assinou_em: null,
     criado_em: "2026-11-24T12:00:00.000Z",
     avaliacoes: {
       socializacao: { nota: 4, comentario: "Boa interação." },
@@ -548,8 +622,6 @@ test("módulos de relatórios e feedback usam os contratos versionados", async (
   const input: CriarRelatorioInput = {
     aluno_id: alunoId,
     data_relatorio: report.data_relatorio,
-    data_inicio: report.data_inicio,
-    data_fim: report.data_fim,
     materia: report.materia,
     titulo: report.titulo,
     tipo: "Acompanhamento",
@@ -598,6 +670,32 @@ test("módulos de relatórios e feedback usam os contratos versionados", async (
     if (url === "/api/v1/relatorios" && method === "POST") {
       return Response.json(report, { status: 201 });
     }
+    if (url.endsWith("/revisao") && method === "POST") {
+      const body = JSON.parse(String(init?.body)) as {
+        decisao: "ASSINAR" | "REJEITAR";
+        parecer?: string;
+      };
+      return Response.json({
+        ...report,
+        status_envio: body.decisao === "REJEITAR"
+          ? "RASCUNHO"
+          : "AGUARDANDO_ASSINATURA_ASSISTENTE",
+        coordenador_id: "usr_cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        coordenador_revisou_em: "2026-11-25T12:00:00.000Z",
+        parecer_coordenacao: body.decisao === "REJEITAR"
+          ? body.parecer
+          : null,
+      });
+    }
+    if (url.endsWith("/finalizar") && method === "POST") {
+      return Response.json({
+        ...report,
+        status_envio: "FINALIZADO",
+        coordenador_id: "usr_cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        coordenador_revisou_em: "2026-11-25T12:00:00.000Z",
+        assistente_assinou_em: "2026-11-26T12:00:00.000Z",
+      });
+    }
     if (url === "/api/v1/relatorios?limit=2&cursor=relatorio-cursor") {
       return Response.json({ items: [report], next_cursor: null });
     }
@@ -634,6 +732,17 @@ test("módulos de relatórios e feedback usam os contratos versionados", async (
   };
 
   assert.equal((await criarRelatorio(input)).id, report.id);
+  const rejected = await revisarRelatorio(report.id, {
+    decisao: "REJEITAR",
+    parecer: "Corrija a descrição.",
+  });
+  assert.equal(rejected.status_envio, "RASCUNHO");
+  assert.equal(rejected.parecer_coordenacao, "Corrija a descrição.");
+  assert.equal(
+    (await revisarRelatorio(report.id, { decisao: "ASSINAR" })).status_envio,
+    "AGUARDANDO_ASSINATURA_ASSISTENTE",
+  );
+  assert.equal((await finalizarRelatorio(report.id)).status_envio, "FINALIZADO");
   assert.equal(
     (await listarRelatorios({ limit: 2, cursor: "relatorio-cursor" })).items[0]?.id,
     report.id,
@@ -659,6 +768,9 @@ test("módulos de relatórios e feedback usam os contratos versionados", async (
     requests.map(({ url, method }) => [url, method]),
     [
       ["/api/v1/relatorios", "POST"],
+      [`/api/v1/relatorios/${report.id}/revisao`, "POST"],
+      [`/api/v1/relatorios/${report.id}/revisao`, "POST"],
+      [`/api/v1/relatorios/${report.id}/finalizar`, "POST"],
       ["/api/v1/relatorios?limit=2&cursor=relatorio-cursor", "GET"],
       ["/api/v1/relatorios/estatisticas", "GET"],
       [`/api/v1/alunos/${alunoId}/estatisticas?materia=Matem%C3%A1tica`, "GET"],
@@ -667,7 +779,14 @@ test("módulos de relatórios e feedback usam os contratos versionados", async (
     ],
   );
   assert.deepEqual(JSON.parse(requests[0]?.body ?? "null"), input);
-  assert.deepEqual(JSON.parse(requests[4]?.body ?? "null"), {
+  assert.deepEqual(JSON.parse(requests[1]?.body ?? "null"), {
+    decisao: "REJEITAR",
+    parecer: "Corrija a descrição.",
+  });
+  assert.deepEqual(JSON.parse(requests[2]?.body ?? "null"), {
+    decisao: "ASSINAR",
+  });
+  assert.deepEqual(JSON.parse(requests[7]?.body ?? "null"), {
     assunto: "Atendimento",
     avaliacao: 5,
     comentario: "O atendimento foi ótimo.",
