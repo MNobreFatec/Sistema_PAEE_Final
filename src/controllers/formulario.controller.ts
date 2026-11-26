@@ -155,23 +155,6 @@ export function createFormularioController(
     }
   };
 
-  const aprovar: FormularioHandler = async (request, response, next) => {
-    try {
-      const input = assinarFormularioSchema.safeParse(request.body ?? {});
-      if (!input.success) {
-        throw validationError(input.error);
-      }
-
-      const formulario = await service.aprovar(
-        getParam(request, "id"),
-        response.locals.authenticatedUser,
-      );
-      response.status(200).json(toFormularioDto(formulario));
-    } catch (error) {
-      next(error);
-    }
-  };
-
   const salvarSecao: FormularioHandler = async (request, response, next) => {
     try {
       const input = conteudoSecaoFormularioSchema.safeParse(request.body);
@@ -191,5 +174,5 @@ export function createFormularioController(
     }
   };
 
-  return { listar, obter, listarSecoes, assinar, aprovar, salvarSecao };
+  return { listar, obter, listarSecoes, assinar, salvarSecao };
 }

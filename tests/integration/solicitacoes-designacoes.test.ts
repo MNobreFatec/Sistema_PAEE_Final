@@ -237,6 +237,12 @@ test(
           env.SUPABASE_STORAGE_BUCKET,
         ),
         relatorios: new RelatorioService(new RelatorioRepository(pool)),
+        relatorioArquivos: {
+          async upload() { throw new Error("PDF de relatório não usado neste teste."); },
+          async metadata() { return null; },
+          async download() { throw new Error("PDF de relatório não usado neste teste."); },
+          async studentHistory() { return []; },
+        },
         estatisticas: new EstatisticaService(
           new EstatisticaRepository(pool),
         ),

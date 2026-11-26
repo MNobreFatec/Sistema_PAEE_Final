@@ -17,7 +17,11 @@ export const SITUACOES_RELATORIO = [
 
 export type SituacaoRelatorio = (typeof SITUACOES_RELATORIO)[number];
 
-export type StatusEnvioRelatorio = "RASCUNHO" | "ENVIADO_COORDENACAO";
+export type StatusEnvioRelatorio =
+  | "RASCUNHO"
+  | "ENVIADO_COORDENACAO"
+  | "AGUARDANDO_ASSINATURA_ASSISTENTE"
+  | "FINALIZADO";
 
 export interface Relatorio {
   id: string;
@@ -27,8 +31,6 @@ export interface Relatorio {
   categoriaIdSnapshot: string;
   categoriaFuncional: string;
   dataRelatorio: string;
-  dataInicio: string;
-  dataFim: string;
   materia: string;
   titulo: string;
   tipo: TipoRelatorio;
@@ -38,6 +40,10 @@ export interface Relatorio {
   situacao: SituacaoRelatorio;
   statusEnvio: StatusEnvioRelatorio;
   enviadoEm: string | null;
+  coordenadorRevisorId: string | null;
+  coordenadorRevisouEm: string | null;
+  parecerCoordenacao: string | null;
+  assistenteAssinouEm: string | null;
   criadoEm: string;
   avaliacoes: AvaliacaoRelatorio[];
 }

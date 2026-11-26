@@ -491,9 +491,6 @@ test("consulta de formulário exige coordenação ou assistente", async () => {
     async assinar() {
       throw new Error("Assinatura não esperada neste teste.");
     },
-    async aprovar() {
-      throw new Error("Aprovação não esperada neste teste.");
-    },
   });
 
   await assert.rejects(
@@ -544,9 +541,6 @@ test("edição valida o aspecto pela categoria e só persiste conteúdo autoriza
   const service = new FormularioService(store, {
     async assinar() {
       throw new Error("Assinatura não esperada neste teste.");
-    },
-    async aprovar() {
-      throw new Error("Aprovação não esperada neste teste.");
     },
   });
   const actor = {

@@ -28,7 +28,6 @@ interface TestOptions {
   actorPerfil?: string;
   autorId?: string | null;
   assinaturas?: SignatureRow[];
-  hasSections?: boolean;
   hasActiveAssignment?: boolean;
   failRequestTransition?: boolean;
   insertConflict?: boolean;
@@ -104,9 +103,11 @@ function setupRepository(options: TestOptions = {}) {
       } else if (text.includes("FROM public.assinaturas_formulario AS assinatura")) {
         rows = options.assinaturas ?? [];
       } else if (text.includes("FROM public.designacoes AS d")) {
-        rows = options.hasActiveAssignment === false ? [] : [{ "?column?": 1 }];
-      } else if (text.includes("FROM public.formulario_secoes")) {
-        rows = options.hasSections === false ? [] : [{ "?column?": 1 }];
+        rows = options.hasActiveAssignment === false
+          ? []
+          : text.includes("SELECT d.id_assistente::text AS id")
+            ? [{ id: assistantInternalId }]
+            : [{ "?column?": 1 }];
       } else if (text.startsWith("INSERT INTO public.assinaturas_formulario")) {
         if (options.insertConflict) {
           throw Object.assign(new Error("unique violation"), { code: "23505" });
@@ -222,9 +223,17 @@ test("assistente autor assina somente após coordenação e com designação ati
   assert.equal(setup.insertCount, 1);
   assert.equal(
     setup.queries.some((query) =>
-      query.text.startsWith("UPDATE public.solicitacoes"),
+      query.text.startsWith("UPDATE public.solicitacoes") &&
+      query.text.includes("status = 'APROVADA'"),
     ),
-    false,
+    true,
+  );
+  assert.equal(
+    setup.queries.some((query) =>
+      query.text.startsWith("UPDATE public.formularios") &&
+      query.text.includes("status = 'APROVADO'"),
+    ),
+    true,
   );
   assert.equal(
     setup.queries.some((query) => query.text.includes("FROM public.designacoes AS d")),
@@ -233,19 +242,22 @@ test("assistente autor assina somente após coordenação e com designação ati
   assert.equal(setup.queries.at(-1)?.text, "COMMIT");
 });
 
-test("não inicia assinatura da coordenação sem seção salva", async () => {
-  const setup = setupRepository({ hasSections: false });
-
-  await assert.rejects(
-    setup.repository.assinar(formularioId, {
-      id: coordinatorId,
-      perfil: "COORDENADOR",
-    }),
-    expectApiError(409, "SECOES_PENDENTES"),
+test("coordenação assina mesmo sem seção preenchida", async () => {
+  const setup = setupRepository({ autorId: null });
+  await setup.repository.assinar(formularioId, {
+    id: coordinatorId,
+    perfil: "COORDENADOR",
+  });
+  assert.equal(
+    setup.queries.some((query) => query.text.includes("formulario_secoes")),
+    false,
   );
-
-  assert.equal(setup.insertCount, 0);
-  assert.equal(setup.queries.at(-1)?.text, "ROLLBACK");
+  const assignmentUpdate = setup.queries.find((query) =>
+    query.text.startsWith("UPDATE public.formularios") &&
+    query.text.includes("COALESCE(id_assistente_autor, $2)"),
+  );
+  assert.deepEqual(assignmentUpdate?.values, ["42", "22"]);
+  assert.equal(setup.queries.at(-1)?.text, "COMMIT");
 });
 
 test("rejeita assistente fora da ordem e assinatura duplicada", async (t) => {
@@ -356,116 +368,56 @@ test("traduz conflito da constraint de unicidade para erro de domínio", async (
   assert.equal(setup.queries.at(-1)?.text, "ROLLBACK");
 });
 
-test("aprovação valida as duas assinaturas e atualiza os recursos atomicamente", async () => {
+test("assistente finaliza o formulário atomicamente após a assinatura da coordenação", async () => {
   const setup = setupRepository({
+    actorId: assistantId,
     formularioStatus: "AGUARDANDO_ASSINATURAS",
     solicitacaoStatus: "AGUARDANDO_ASSINATURAS",
-    assinaturas: [
-      signatureRow(coordinatorId, "COORDENADOR"),
-      signatureRow(assistantId, "ASSISTENTE", "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"),
-    ],
+    assinaturas: [signatureRow(coordinatorId, "COORDENADOR")],
   });
 
-  await setup.repository.aprovar(formularioId, coordinatorId);
+  await setup.repository.assinar(formularioId, {
+    id: assistantId,
+    perfil: "ASSISTENTE",
+  });
 
-  const formUpdateIndex = setup.queries.findIndex((query) =>
-    query.text.startsWith("UPDATE public.formularios"),
+  const formUpdate = setup.queries.findIndex((query) =>
+    query.text.startsWith("UPDATE public.formularios") &&
+    query.text.includes("status = 'APROVADO'"),
   );
-  const requestUpdateIndex = setup.queries.findIndex((query) =>
-    query.text.startsWith("UPDATE public.solicitacoes"),
+  const requestUpdate = setup.queries.findIndex((query) =>
+    query.text.startsWith("UPDATE public.solicitacoes") &&
+    query.text.includes("status = 'APROVADA'"),
   );
-  assert.ok(formUpdateIndex > 0);
-  assert.ok(requestUpdateIndex > formUpdateIndex);
+  assert.ok(formUpdate > 0);
+  assert.ok(requestUpdate > formUpdate);
   assert.equal(
-    setup.queries.some((query) => query.text.includes("'APROVAR_FORMULARIO'")),
+    setup.queries.some((query) => query.text.includes("'ASSINAR_FORMULARIO'")),
     true,
   );
   assert.equal(setup.queries.at(-1)?.text, "COMMIT");
 });
 
-test("reverte a aprovação se a transição da solicitação falhar", async () => {
+test("reverte assinatura final se a transição da solicitação falhar", async () => {
   const setup = setupRepository({
+    actorId: assistantId,
     formularioStatus: "AGUARDANDO_ASSINATURAS",
     solicitacaoStatus: "AGUARDANDO_ASSINATURAS",
-    assinaturas: [
-      signatureRow(coordinatorId, "COORDENADOR"),
-      signatureRow(assistantId, "ASSISTENTE", "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"),
-    ],
+    assinaturas: [signatureRow(coordinatorId, "COORDENADOR")],
     failRequestTransition: true,
   });
 
   await assert.rejects(
-    setup.repository.aprovar(formularioId, coordinatorId),
+    setup.repository.assinar(formularioId, {
+      id: assistantId,
+      perfil: "ASSISTENTE",
+    }),
     expectApiError(409, "TRANSICAO_SOLICITACAO_INVALIDA"),
   );
 
-  assert.equal(
-    setup.queries.some((query) =>
-      query.text.startsWith("UPDATE public.formularios"),
-    ),
-    true,
-  );
+  assert.ok(setup.queries.some((query) =>
+    query.text.startsWith("UPDATE public.formularios") &&
+    query.text.includes("status = 'APROVADO'"),
+  ));
   assert.equal(setup.queries.at(-1)?.text, "ROLLBACK");
-});
-
-test("aprovação exige assinatura do assistente autor e é idempotente", async (t) => {
-  await t.test("rejeita formulário sem todas as assinaturas", async () => {
-    const setup = setupRepository({
-      formularioStatus: "AGUARDANDO_ASSINATURAS",
-      solicitacaoStatus: "AGUARDANDO_ASSINATURAS",
-      assinaturas: [signatureRow(coordinatorId, "COORDENADOR")],
-    });
-
-    await assert.rejects(
-      setup.repository.aprovar(formularioId, coordinatorId),
-      expectApiError(409, "ASSINATURAS_PENDENTES"),
-    );
-    assert.equal(
-      setup.queries.some((query) =>
-        query.text.startsWith("UPDATE public.formularios"),
-      ),
-      false,
-    );
-    assert.equal(setup.queries.at(-1)?.text, "ROLLBACK");
-  });
-
-  await t.test("rejeita assinatura de assistente diferente do autor", async () => {
-    const setup = setupRepository({
-      formularioStatus: "AGUARDANDO_ASSINATURAS",
-      solicitacaoStatus: "AGUARDANDO_ASSINATURAS",
-      assinaturas: [
-        signatureRow(coordinatorId, "COORDENADOR"),
-        signatureRow(coordinatorId, "ASSISTENTE", "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"),
-      ],
-    });
-
-    await assert.rejects(
-      setup.repository.aprovar(formularioId, coordinatorId),
-      expectApiError(409, "ASSINATURA_AUTOR_INVALIDA"),
-    );
-    assert.equal(setup.queries.at(-1)?.text, "ROLLBACK");
-  });
-
-  await t.test("repetição retorna sucesso sem atualizar recursos", async () => {
-    const setup = setupRepository({
-      formularioStatus: "APROVADO",
-      solicitacaoStatus: "APROVADA",
-      assinaturas: [
-        signatureRow(coordinatorId, "COORDENADOR"),
-        signatureRow(assistantId, "ASSISTENTE", "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"),
-      ],
-    });
-
-    await setup.repository.aprovar(formularioId, coordinatorId);
-
-    assert.equal(
-      setup.queries.some((query) => query.text.startsWith("UPDATE public.formularios")),
-      false,
-    );
-    assert.equal(
-      setup.queries.some((query) => query.text.startsWith("UPDATE public.solicitacoes")),
-      false,
-    );
-    assert.equal(setup.queries.at(-1)?.text, "COMMIT");
-  });
 });

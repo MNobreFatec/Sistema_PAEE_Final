@@ -11,7 +11,10 @@ import {
 import { dateOnlySchema } from "../src/schemas/date.schema.js";
 import { filtrosEstatisticaSchema } from "../src/schemas/estatistica.schema.js";
 import { criarFeedbackSchema } from "../src/schemas/feedback.schema.js";
-import { criarRelatorioSchema } from "../src/schemas/relatorio.schema.js";
+import {
+  criarRelatorioSchema,
+  decisaoRevisaoRelatorioSchema,
+} from "../src/schemas/relatorio.schema.js";
 import { RelatorioService } from "../src/services/relatorio.service.js";
 
 const avaliacao = { nota: 4, comentario: "  progresso observado  " };
@@ -19,8 +22,6 @@ const avaliacao = { nota: 4, comentario: "  progresso observado  " };
 const relatorioValido = {
   aluno_id: "alu_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   data_relatorio: "2026-02-28",
-  data_inicio: "2026-02-01",
-  data_fim: "2026-02-28",
   materia: "  Matemática  ",
   titulo: "  Relatório mensal ",
   tipo: "Acompanhamento",
@@ -81,7 +82,7 @@ test("relatório normaliza campos opcionais e textos sem aceitar identidade do c
   );
 });
 
-test("relatório converte situação legada e rejeita período, nota e aspectos inválidos", () => {
+test("relatório converte situação legada e rejeita datas extras, nota e aspectos inválidos", () => {
   assert.equal(
     criarRelatorioSchema.parse({
       ...relatorioValido,
@@ -93,7 +94,8 @@ test("relatório converte situação legada e rejeita período, nota e aspectos 
   assert.equal(
     criarRelatorioSchema.safeParse({
       ...relatorioValido,
-      data_fim: "2026-01-31",
+      data_inicio: "2026-02-01",
+      data_fim: "2026-02-28",
     }).success,
     false,
   );
@@ -128,6 +130,24 @@ test("relatório converte situação legada e rejeita período, nota e aspectos 
       },
     }).success,
     false,
+  );
+});
+
+test("revisão exige parecer para rejeitar e aceita decisões válidas", () => {
+  assert.equal(
+    decisaoRevisaoRelatorioSchema.safeParse({ decisao: "ASSINAR" }).success,
+    true,
+  );
+  assert.equal(
+    decisaoRevisaoRelatorioSchema.safeParse({ decisao: "REJEITAR" }).success,
+    false,
+  );
+  assert.deepEqual(
+    decisaoRevisaoRelatorioSchema.parse({
+      decisao: "REJEITAR",
+      parecer: "  Corrija a descrição. ",
+    }),
+    { decisao: "REJEITAR", parecer: "Corrija a descrição." },
   );
 });
 
@@ -202,8 +222,6 @@ function createReportRow(): QueryResultRow {
     categoria_id_snapshot: "20",
     categoria_codigo_snapshot: "AUTISMO",
     data_relatorio: "2026-02-28",
-    data_inicio: "2026-02-01",
-    data_fim: "2026-02-28",
     materia: "Matemática",
     titulo: "Relatório mensal",
     tipo: "Acompanhamento",
@@ -213,6 +231,10 @@ function createReportRow(): QueryResultRow {
     situacao: "Em andamento",
     status_envio: "RASCUNHO",
     enviado_em: null,
+    coordenador_public_id: null,
+    coordenador_revisou_em: null,
+    parecer_coordenacao: null,
+    assistente_assinou_em: null,
     criado_em: new Date("2026-02-28T12:00:00.000Z"),
   };
 }
@@ -300,8 +322,6 @@ test("serviço de relatórios valida o perfil e encaminha a identidade do assist
         categoriaIdSnapshot: "20",
         categoriaFuncional: "AUTISMO",
         dataRelatorio: input.data_relatorio,
-        dataInicio: input.data_inicio,
-        dataFim: input.data_fim,
         materia: input.materia,
         titulo: input.titulo,
         tipo: input.tipo,
@@ -311,6 +331,10 @@ test("serviço de relatórios valida o perfil e encaminha a identidade do assist
         situacao: input.situacao,
         statusEnvio: "RASCUNHO",
         enviadoEm: null,
+        coordenadorRevisorId: null,
+        coordenadorRevisouEm: null,
+        parecerCoordenacao: null,
+        assistenteAssinouEm: null,
         criadoEm: "2026-02-28T12:00:00.000Z",
         avaliacoes: [
           {
@@ -341,6 +365,12 @@ test("serviço de relatórios valida o perfil e encaminha a identidade do assist
     },
     async submit() {
       throw new Error("Envio não esperado neste teste.");
+    },
+    async review() {
+      throw new Error("Revisão não esperada neste teste.");
+    },
+    async finalize() {
+      throw new Error("Finalização não esperada neste teste.");
     },
     async listForCoordinator() {
       coordinatorListCalls += 1;
@@ -408,7 +438,8 @@ test("serviço de relatórios valida o perfil e encaminha a identidade do assist
 
 test("repositório cria relatório e avaliações na mesma transação e devolve IDs públicos", async () => {
   const assignmentId = "30";
-  const pool = createReportPool((queryText) => {
+  let insertedReportValues: unknown[] | undefined;
+  const pool = createReportPool((queryText, values) => {
     if (queryText === "BEGIN" || queryText === "COMMIT") {
       return [];
     }
@@ -432,6 +463,7 @@ test("repositório cria relatório e avaliações na mesma transação e devolve
       ];
     }
     if (queryText.startsWith("INSERT INTO public.relatorios")) {
+      insertedReportValues = values;
       return [{ id: "40" }];
     }
     if (queryText.startsWith("INSERT INTO public.avaliacoes_relatorio")) {
@@ -462,6 +494,10 @@ test("repositório cria relatório e avaliações na mesma transação e devolve
   assert.equal(report.id, "rel_11111111-1111-4111-8111-111111111111");
   assert.equal(report.alunoId, relatorioValido.aluno_id);
   assert.equal(report.categoriaFuncional, "AUTISMO");
+  assert.equal(insertedReportValues?.[4], input.data_relatorio);
+  assert.equal(insertedReportValues?.filter(
+    (value) => value === input.data_relatorio,
+  ).length, 1);
   assert.equal(report.categoriaIdSnapshot, "20");
   assert.equal(report.designacaoId, "des_cccccccc-cccc-4ccc-8ccc-cccccccccccc");
   assert.deepEqual(
@@ -484,6 +520,9 @@ test("repositório permite editar o próprio rascunho e persiste avaliações at
         aluno_public_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         status_envio: "RASCUNHO",
       }];
+    }
+    if (queryText.includes("FROM public.designacoes AS designacao")) {
+      return [{ id: "12" }];
     }
     if (queryText.includes("FROM public.aspectos_avaliacao AS aspecto")) {
       return [
@@ -529,6 +568,9 @@ test("repositório envia rascunho uma vez e bloqueia a alteração depois do env
     if (queryText.includes("SELECT relatorio.id_relatorio::text AS id")) {
       return [{ id: "40" }];
     }
+    if (queryText.includes("FROM public.designacoes AS designacao")) {
+      return [{ id: "12" }];
+    }
     if (queryText.startsWith("UPDATE public.relatorios")) return [];
     if (queryText.includes("AS id_relatorio_interno")) {
       return [{
@@ -564,6 +606,9 @@ test("repositório envia rascunho uma vez e bloqueia a alteração depois do env
         status_envio: "ENVIADO_COORDENACAO",
       }];
     }
+    if (queryText.includes("FROM public.designacoes AS designacao")) {
+      return [{ id: "12" }];
+    }
     throw new Error(`Consulta inesperada: ${queryText}`);
   });
   const input = criarRelatorioSchema.parse({
@@ -591,6 +636,184 @@ test("repositório envia rascunho uma vez e bloqueia a alteração depois do env
     ),
     false,
   );
+});
+
+test("coordenação rejeita relatório como rascunho editável ou o encaminha para assinatura", async (t) => {
+  for (const decision of ["REJEITAR", "ASSINAR"] as const) {
+    await t.test(decision, async () => {
+      let updatedStatus: unknown;
+      const pool = createReportPool((queryText, values) => {
+        if (queryText === "BEGIN" || queryText === "COMMIT") return [];
+        if (queryText.includes("SELECT u.id_usuario::text AS id")) {
+          return [{ id: "91" }];
+        }
+        if (queryText.includes("FOR UPDATE OF relatorio")) {
+          return [{
+            id: "40",
+            status_envio: "ENVIADO_COORDENACAO",
+            assinatura_arquivo_etapa: decision === "ASSINAR"
+              ? "ENVIADO_COORDENACAO"
+              : null,
+          }];
+        }
+        if (queryText.startsWith("UPDATE public.relatorios")) {
+          updatedStatus = values?.[1];
+          return [{ id: "40" }];
+        }
+        if (queryText.startsWith("INSERT INTO public.auditoria")) return [];
+        if (queryText.includes("AS id_relatorio_interno")) {
+          return [{
+            ...createReportRow(),
+            status_envio: decision === "REJEITAR"
+              ? "RASCUNHO"
+              : "AGUARDANDO_ASSINATURA_ASSISTENTE",
+            enviado_em: decision === "REJEITAR" ? null : new Date(),
+            coordenador_public_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+            coordenador_revisou_em: new Date("2026-03-01T12:00:00.000Z"),
+            parecer_coordenacao: decision === "REJEITAR"
+              ? "Corrija a descrição."
+              : null,
+          }];
+        }
+        if (queryText.includes("FROM public.avaliacoes_relatorio AS avaliacao")) {
+          return createEvaluationRows();
+        }
+        throw new Error(`Consulta inesperada: ${queryText}`);
+      });
+
+      const report = await new RelatorioRepository(pool.pool).review(
+        "usr_cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        "rel_11111111-1111-4111-8111-111111111111",
+        {
+          decisao: decision,
+          parecer: decision === "REJEITAR" ? "Corrija a descrição." : "",
+        },
+      );
+
+      assert.equal(
+        updatedStatus,
+        decision === "REJEITAR"
+          ? "RASCUNHO"
+          : "AGUARDANDO_ASSINATURA_ASSISTENTE",
+      );
+      assert.equal(
+        report.statusEnvio,
+        decision === "REJEITAR"
+          ? "RASCUNHO"
+          : "AGUARDANDO_ASSINATURA_ASSISTENTE",
+      );
+      assert.ok(pool.statements.some((statement) =>
+        statement.startsWith("INSERT INTO public.auditoria"),
+      ));
+      assert.ok(pool.statements.includes("COMMIT"));
+    });
+  }
+});
+
+test("assinaturas de relatório são bloqueadas até anexar o PDF da etapa", async () => {
+  const coordinatorPool = createReportPool((queryText) => {
+    if (queryText === "BEGIN" || queryText === "ROLLBACK") return [];
+    if (queryText.includes("SELECT u.id_usuario::text AS id")) {
+      return [{ id: "91" }];
+    }
+    if (queryText.includes("FOR UPDATE OF relatorio")) {
+      return [{
+        id: "40",
+        status_envio: "ENVIADO_COORDENACAO",
+        assinatura_arquivo_etapa: null,
+      }];
+    }
+    throw new Error(`Consulta inesperada: ${queryText}`);
+  });
+  await assert.rejects(
+    new RelatorioRepository(coordinatorPool.pool).review(
+      "usr_cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      "rel_11111111-1111-4111-8111-111111111111",
+      { decisao: "ASSINAR" },
+    ),
+    (error: unknown) =>
+      error instanceof ApiError &&
+      error.code === "PDF_ASSINADO_OBRIGATORIO",
+  );
+  assert.equal(
+    coordinatorPool.statements.some((statement) =>
+      statement.startsWith("UPDATE public.relatorios"),
+    ),
+    false,
+  );
+
+  const assistantPool = createReportPool((queryText) => {
+    if (queryText === "BEGIN" || queryText === "ROLLBACK") return [];
+    if (queryText.includes("SELECT u.id_usuario::text AS id")) {
+      return [{ id: "90" }];
+    }
+    if (queryText.includes("FOR UPDATE OF relatorio")) {
+      return [{
+        id: "40",
+        status_envio: "AGUARDANDO_ASSINATURA_ASSISTENTE",
+        assinatura_arquivo_etapa: "ENVIADO_COORDENACAO",
+      }];
+    }
+    throw new Error(`Consulta inesperada: ${queryText}`);
+  });
+  await assert.rejects(
+    new RelatorioRepository(assistantPool.pool).finalize(
+      "usr_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "rel_11111111-1111-4111-8111-111111111111",
+    ),
+    (error: unknown) =>
+      error instanceof ApiError &&
+      error.code === "PDF_ASSINADO_OBRIGATORIO",
+  );
+  assert.equal(
+    assistantPool.statements.some((statement) =>
+      statement.startsWith("UPDATE public.relatorios"),
+    ),
+    false,
+  );
+});
+
+test("assistente finaliza o relatório aceito com designação vigente", async () => {
+  const pool = createReportPool((queryText) => {
+    if (queryText === "BEGIN" || queryText === "COMMIT") return [];
+    if (queryText.includes("SELECT u.id_usuario::text AS id")) return [{ id: "90" }];
+    if (queryText.includes("FOR UPDATE OF relatorio")) {
+      return [{
+        id: "40",
+        status_envio: "AGUARDANDO_ASSINATURA_ASSISTENTE",
+        assinatura_arquivo_etapa: "AGUARDANDO_ASSINATURA_ASSISTENTE",
+      }];
+    }
+    if (queryText.includes("FROM public.designacoes AS d")) return [{ id: "30" }];
+    if (queryText.startsWith("UPDATE public.relatorios")) return [{ id: "40" }];
+    if (queryText.startsWith("INSERT INTO public.auditoria")) return [];
+    if (queryText.includes("AS id_relatorio_interno")) {
+      return [{
+        ...createReportRow(),
+        status_envio: "FINALIZADO",
+        assistente_assinou_em: new Date("2026-03-02T12:00:00.000Z"),
+      }];
+    }
+    if (queryText.includes("FROM public.avaliacoes_relatorio AS avaliacao")) {
+      return createEvaluationRows();
+    }
+    throw new Error(`Consulta inesperada: ${queryText}`);
+  });
+
+  const report = await new RelatorioRepository(pool.pool).finalize(
+    "usr_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "rel_11111111-1111-4111-8111-111111111111",
+  );
+
+  assert.equal(report.statusEnvio, "FINALIZADO");
+  assert.equal(report.assistenteAssinouEm, "2026-03-02T12:00:00.000Z");
+  assert.ok(pool.statements.some((statement) =>
+    statement.includes("FOR SHARE OF d"),
+  ));
+  assert.ok(pool.statements.some((statement) =>
+    statement.startsWith("INSERT INTO public.auditoria"),
+  ));
+  assert.ok(pool.statements.includes("COMMIT"));
 });
 
 test("repositório reverte criação integral se persistir avaliação falhar", async () => {

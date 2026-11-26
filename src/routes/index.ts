@@ -7,6 +7,7 @@ import type { SolicitacaoAnexoServicePort } from "../services/solicitacao-anexo.
 import type { FormularioServicePort } from "../services/formulario.service.js";
 import type { AnexoServicePort } from "../services/anexo.service.js";
 import type { RelatorioServicePort } from "../services/relatorio.service.js";
+import type { RelatorioArquivoServicePort } from "../services/relatorio-arquivo.service.js";
 import type { EstatisticaServicePort } from "../services/estatistica.service.js";
 import type { FeedbackServicePort } from "../services/feedback.service.js";
 import type { UsuarioService } from "../services/usuario.service.js";
@@ -35,6 +36,7 @@ export function createRoutes(
   formularios: FormularioServicePort,
   anexos: AnexoServicePort,
   relatorios: RelatorioServicePort,
+  relatorioArquivos: RelatorioArquivoServicePort,
   estatisticas: EstatisticaServicePort,
   feedbacks: FeedbackServicePort,
 ) {
@@ -52,6 +54,7 @@ export function createRoutes(
       formularios,
       anexos,
       relatorios,
+      relatorioArquivos,
       estatisticas,
       feedbacks,
     ),

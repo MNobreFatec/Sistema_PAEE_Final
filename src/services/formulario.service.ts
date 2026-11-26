@@ -34,10 +34,6 @@ export interface FormularioServicePort {
     formularioId: string,
     ator: FormularioAtor,
   ): Promise<AssinaturaFormulario>;
-  aprovar(
-    formularioId: string,
-    ator: FormularioAtor,
-  ): Promise<FormularioDetalhe>;
 }
 
 function validationError(error: ZodError): ApiError {
@@ -164,17 +160,5 @@ export class FormularioService implements FormularioServicePort {
       id: ator.id,
       perfil: ator.perfil,
     });
-  }
-
-  async aprovar(
-    formularioId: string,
-    ator: FormularioAtor,
-  ): Promise<FormularioDetalhe> {
-    if (ator.perfil !== "COORDENADOR") {
-      throw new ApiError(403, "PERMISSAO_NEGADA", "Acesso não permitido.");
-    }
-
-    await this.assinaturas.aprovar(formularioId, ator.id);
-    return this.obter(formularioId, ator);
   }
 }
