@@ -91,35 +91,35 @@
      <form id="relatorioForm" data-role-only="ASSISTENTE">
       <div class="form-grid">
        <div class="field">
-        <label for="matricula">Matrícula do aluno</label>
-        <select id="matricula" name="matricula" required>
+        <label for="alunoRelatorio">Aluno designado</label>
+        <select id="alunoRelatorio" name="aluno_id" required>
          <option value="">Carregando alunos designados...</option>
         </select>
-       </main>
+       </div>
        <div class="field">
         <label for="titulo">
          T&iacute;tulo do relat&oacute;rio
         </label>
-        <input id="titulo" placeholder="Ex.: Relat&oacute;rio mensal de chamados" required>
+        <input id="titulo" maxlength="200" placeholder="Ex.: Relat&oacute;rio mensal de chamados" required>
        </div>
        <div class="field">
         <label for="tipo">
          Tipo de relat&oacute;rio
         </label>
         <select id="tipo" required>
-         <option value>
+         <option value="">
           Selecione o tipo
          </option>
-         <option>
+         <option value="Atendimentos">
           Atendimentos
          </option>
-         <option>
+         <option value="Chamados">
           Chamados
          </option>
-         <option>
+         <option value="Acompanhamento">
           Acompanhamento
          </option>
-         <option>
+         <option value="Geral">
           Geral
          </option>
         </select>
@@ -150,35 +150,21 @@
         <input id="fim" required type="date">
        </div>
        <div class="field">
-        <label for="responsavel">
-         Respons&aacute;vel
-        </label>
-        <input id="responsavel" placeholder="Nome do respons&aacute;vel" required>
-       </div>
-       <div class="field">
         <label for="situacao">
          Situa&ccedil;&atilde;o
         </label>
-        <select id="situacao">
-         <option>
-          Todas
-         </option>
-         <option>
-          Aberto
-         </option>
-         <option>
-          Em andamento
-         </option>
-         <option>
-          Conclu&iacute;do
-         </option>
+        <select id="situacao" required>
+         <option value="">Selecione a situação</option>
+         <option value="Aberto">Aberto</option>
+         <option value="Em andamento">Em andamento</option>
+         <option value="Concluído">Concluído</option>
         </select>
        </div>
        <div class="field full">
         <label for="descricao">
          Descri&ccedil;&atilde;o e observa&ccedil;&otilde;es
         </label>
-        <textarea id="descricao" placeholder="Descreva os principais acontecimentos..."></textarea>
+        <textarea id="descricao" placeholder="Descreva os principais acontecimentos..." required></textarea>
        </div>
       </div>
       <p class="actions">

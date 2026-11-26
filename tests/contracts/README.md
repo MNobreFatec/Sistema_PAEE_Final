@@ -64,7 +64,7 @@ Este catálogo registra exemplos reproduzíveis e sintéticos para orientar os f
 
 ### Alunos e histórico
 
-- `GET /api/v1/alunos` só é acessível à coordenação e retorna IDs públicos, matrícula, nome, categoria e estado.
+- `GET /api/v1/alunos` só é acessível à coordenação e retorna `id` (`alu_...`), `matricula`, `nome`, `categoria_funcional` e `ativo`; inclui alunos ativos e inativos para permitir consulta histórica.
 - `GET /api/v1/alunos/:alunoId/historico` só é acessível à coordenação e ordena solicitações da mais recente para a mais antiga.
 - Matrícula ou ID interno usado como chave da rota é rejeitado; ID público inexistente retorna `404`.
 
