@@ -31,8 +31,9 @@ const conteudoValido = {
 };
 const formularioPublicId = "frm_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const formularioUuid = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const coordenadorPublicId = "usr_11111111-1111-4111-8111-111111111111";
+const coordenadorUuid = "11111111-1111-4111-8111-111111111111";
 const assistentePublicId = "usr_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-const assistenteUuid = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
 type QueryHandler = (
   queryText: string,
@@ -74,7 +75,6 @@ function formularioAccessRow() {
     formulario_id_interno: "42",
     formulario_public_id: formularioUuid,
     formulario_status: "RASCUNHO",
-    assistente_autor_public_id: null,
     solicitacao_public_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
     aluno_public_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
     criado_por_public_id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
@@ -98,7 +98,7 @@ test("estados do formulário correspondem à máquina e às transições aprovad
 
   const expected: Record<StatusFormulario, readonly StatusFormulario[]> = {
     RASCUNHO: ["EM_PREENCHIMENTO"],
-    EM_PREENCHIMENTO: ["AGUARDANDO_ASSINATURAS"],
+    EM_PREENCHIMENTO: ["APROVADO"],
     AGUARDANDO_ASSINATURAS: ["EM_PREENCHIMENTO", "APROVADO"],
     APROVADO: [],
   };
@@ -214,7 +214,7 @@ test("payload de assinatura não aceita identidade, papel ou horário do cliente
   );
 });
 
-test("repositório valida IDs públicos e aplica autorização ao carregar o contexto", async () => {
+test("repositório restringe o formulário à coordenação", async () => {
   let queryText = "";
   let queryValues: unknown[] | undefined;
   const repository = new FormularioRepository(
@@ -242,17 +242,17 @@ test("repositório valida IDs públicos e aplica autorização ao carregar o con
 
   const context = await repository.findAccessContext(
     formularioPublicId,
-    assistentePublicId,
-    "ASSISTENTE",
+    coordenadorPublicId,
+    "COORDENADOR",
   );
   assert.equal(context?.categoriaDeficiencia, "AUTISMO");
   assert.equal(context?.alunoId, "alu_dddddddd-dddd-4ddd-8ddd-dddddddddddd");
-  assert.match(queryText, /d\.id_assistente = ator\.id_usuario/);
-  assert.match(queryText, /f\.id_assistente_autor IS NULL/);
-  assert.deepEqual(queryValues, [formularioUuid, assistenteUuid, "ASSISTENTE"]);
+  assert.match(queryText, /tipo_ator\.codigo = 'COORDENADOR'/);
+  assert.doesNotMatch(queryText, /public\.designacoes|id_assistente_autor/);
+  assert.deepEqual(queryValues, [formularioUuid, coordenadorUuid]);
 });
 
-test("listagem filtra por designação/autoria e mapeia apenas campos públicos", async () => {
+test("listagem da coordenação não depende de designações", async () => {
   let queryText = "";
   let queryValues: unknown[] | undefined;
   const repository = new FormularioRepository(
@@ -277,14 +277,14 @@ test("listagem filtra por designação/autoria e mapeia apenas campos públicos"
   );
 
   const items = await repository.listForUser(
-    assistentePublicId,
-    "ASSISTENTE",
+    coordenadorPublicId,
+    "COORDENADOR",
   );
 
-  assert.match(queryText, /d\.id_assistente = ator\.id_usuario/);
-  assert.match(queryText, /f\.id_assistente_autor IS NULL/);
+  assert.match(queryText, /tipo_ator\.codigo = 'COORDENADOR'/);
+  assert.doesNotMatch(queryText, /public\.designacoes|id_assistente_autor/);
   assert.match(queryText, /ORDER BY f\.criado_em DESC/);
-  assert.deepEqual(queryValues, [assistenteUuid, "ASSISTENTE"]);
+  assert.deepEqual(queryValues, [coordenadorUuid]);
   assert.deepEqual(items, [
     {
       id: formularioPublicId,
@@ -308,7 +308,7 @@ test("leitura autorizada mapeia seções e metadados sem expor o caminho do Stor
             {
               nome_secao: "socializacao",
               conteudo: conteudoValido,
-              atualizado_por_public_id: assistenteUuid,
+              atualizado_por_public_id: coordenadorUuid,
               atualizado_em: new Date("2026-11-23T12:15:00.000Z"),
             },
           ];
@@ -317,8 +317,8 @@ test("leitura autorizada mapeia seções e metadados sem expor o caminho do Stor
           return [
             {
               public_id: "ffffffff-ffff-4fff-8fff-ffffffffffff",
-              usuario_public_id: assistenteUuid,
-              papel_snapshot: "ASSISTENTE",
+              usuario_public_id: coordenadorUuid,
+              papel_snapshot: "COORDENADOR",
               assinado_em: new Date("2026-11-23T12:20:00.000Z"),
             },
           ];
@@ -344,13 +344,13 @@ test("leitura autorizada mapeia seções e metadados sem expor o caminho do Stor
 
   const detail = await repository.findById(
     formularioPublicId,
-    assistentePublicId,
-    "ASSISTENTE",
+    coordenadorPublicId,
+    "COORDENADOR",
   );
 
   assert.equal(detail?.id, formularioPublicId);
   assert.equal(detail?.secoes[0].nome, "socializacao");
-  assert.equal(detail?.assinaturas[0].papel, "ASSISTENTE");
+  assert.equal(detail?.assinaturas[0].papel, "COORDENADOR");
   assert.equal(detail?.anexo?.id, "ane_11111111-2222-4222-8222-333333333333");
   assert.equal(
     "storagePath" in (detail?.anexo ?? {}),
@@ -396,7 +396,7 @@ test("gravação bloqueia o formulário, valida assinaturas e salva na mesma tra
 
   const section = await repository.saveSection(
     formularioPublicId,
-    assistentePublicId,
+    coordenadorPublicId,
     "AUTISMO",
     {
       nome: "socializacao",
@@ -405,7 +405,7 @@ test("gravação bloqueia o formulário, valida assinaturas e salva na mesma tra
   );
 
   assert.equal(section.nome, "socializacao");
-  assert.equal(section.atualizadoPor, assistentePublicId);
+  assert.equal(section.atualizadoPor, coordenadorPublicId);
   assert.equal(queries[0].text, "BEGIN");
   assert.equal(queries.at(-1)?.text, "COMMIT");
   assert.equal(
@@ -421,6 +421,10 @@ test("gravação bloqueia o formulário, valida assinaturas e salva na mesma tra
     JSON.stringify(conteudoValido),
     "19",
   ]);
+  const formUpdate = queries.find((query) =>
+    query.text.startsWith("UPDATE public.formularios"),
+  );
+  assert.doesNotMatch(formUpdate?.text ?? "", /id_assistente_autor/);
   assert.equal(released, true);
 });
 
@@ -447,7 +451,7 @@ test("gravação reverte e não atualiza a seção quando já há assinatura", a
   await assert.rejects(
     repository.saveSection(
       formularioPublicId,
-      assistentePublicId,
+      coordenadorPublicId,
       "AUTISMO",
       {
         nome: "socializacao",
@@ -468,7 +472,7 @@ test("gravação reverte e não atualiza a seção quando já há assinatura", a
   assert.equal(queries.at(-1), "ROLLBACK");
 });
 
-test("consulta de formulário exige coordenação ou assistente", async () => {
+test("formulários são exclusivos da coordenação", async () => {
   let repositoryCalls = 0;
   const store: FormularioStore = {
     async listForUser() {
@@ -503,6 +507,16 @@ test("consulta de formulário exige coordenação ou assistente", async () => {
       error.statusCode === 403 &&
       error.code === "PERMISSAO_NEGADA",
   );
+  assert.throws(
+    () => service.listar({
+      id: assistentePublicId,
+      perfil: "ASSISTENTE",
+    }),
+    (error: unknown) =>
+      error instanceof ApiError &&
+      error.statusCode === 403 &&
+      error.code === "PERMISSAO_NEGADA",
+  );
   assert.equal(repositoryCalls, 0);
 });
 
@@ -513,7 +527,6 @@ test("edição valida o aspecto pela categoria e só persiste conteúdo autoriza
     solicitacaoId: "sol_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
     alunoId: "alu_cccccccc-cccc-4ccc-8ccc-cccccccccccc",
     criadoPor: "usr_dddddddd-dddd-4ddd-8ddd-dddddddddddd",
-    assistenteAutorId: null,
     status: "RASCUNHO",
     categoriaDeficiencia: "AUTISMO",
     atorInternoId: "19",
@@ -544,8 +557,8 @@ test("edição valida o aspecto pela categoria e só persiste conteúdo autoriza
     },
   });
   const actor = {
-    id: "usr_eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
-    perfil: "ASSISTENTE" as const,
+    id: coordenadorPublicId,
+    perfil: "COORDENADOR" as const,
   };
 
   await assert.rejects(
@@ -581,4 +594,17 @@ test("edição valida o aspecto pela categoria e só persiste conteúdo autoriza
       conteudo: { nota: 5, comentario: "Avaliação textual." },
     },
   });
+
+  await assert.rejects(
+    service.salvarSecao(
+      context.formularioId,
+      "socializacao",
+      conteudoValido,
+      { id: assistentePublicId, perfil: "ASSISTENTE" },
+    ),
+    (error: unknown) =>
+      error instanceof ApiError &&
+      error.statusCode === 403 &&
+      error.code === "PERMISSAO_NEGADA",
+  );
 });

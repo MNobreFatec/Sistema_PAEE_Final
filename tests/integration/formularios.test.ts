@@ -193,8 +193,6 @@ test(
       const passwordHash = await bcrypt.hash(password, 4);
       const seed = await pool.connect();
       let coordinator: FixtureUser;
-      let assistant: FixtureUser;
-      let otherAssistant: FixtureUser;
       let student: FixtureStudent;
 
       try {
@@ -230,8 +228,7 @@ test(
         }
 
         coordinator = await createUser("COORDENADOR", "coordenacao");
-        assistant = await createUser("ASSISTENTE", "assistente");
-        otherAssistant = await createUser("ASSISTENTE", "outro-assistente");
+        await createUser("ASSISTENTE", "assistente");
         student = await (async (): Promise<FixtureStudent> => {
           const user = await createUser("ALUNO", "aluno");
           studentUserIds.push(user.id);
@@ -354,10 +351,6 @@ test(
 
       const coordinatorToken = await login("coordenacao", "COORDENADOR");
       const assistantToken = await login("assistente", "ASSISTENTE");
-      const otherAssistantToken = await login(
-        "outro-assistente",
-        "ASSISTENTE",
-      );
       const studentToken = await login("aluno", "ALUNO");
 
       const solicitationResponse = await fetch(
@@ -393,28 +386,14 @@ test(
         assert.equal(changed.status, 200);
       }
 
-      const todayResult = await pool.query<{ today: string }>(
-        "SELECT CURRENT_DATE::text AS today",
-      );
-      const today = todayResult.rows[0]?.today;
-      assert.ok(today);
-      const designation = await fetch(`${baseUrl}/api/v1/designacoes`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${coordinatorToken}`,
-        },
-        body: JSON.stringify({
-          aluno_id: student.alunoId,
-          assistente_id: assistant.publicId,
-          data_inicio: today,
-        }),
-      });
-      assert.equal(designation.status, 201);
-
       const formPath = `${baseUrl}/api/v1/formularios/${solicitation.formulario_id}`;
-      const authorizedRead = await fetch(formPath, {
+      const assistantRead = await fetch(formPath, {
         headers: { Authorization: `Bearer ${assistantToken}` },
+      });
+      assert.equal(assistantRead.status, 403);
+
+      const authorizedRead = await fetch(formPath, {
+        headers: { Authorization: `Bearer ${coordinatorToken}` },
       });
       assert.equal(authorizedRead.status, 200);
       const formBeforeEdit = await authorizedRead.json();
@@ -426,14 +405,33 @@ test(
         "solicitacao_id",
         "status",
       ]);
-      assert.equal(formBeforeEdit.status, "RASCUNHO");
-
-      const outOfScope = await fetch(formPath, {
-        headers: { Authorization: `Bearer ${otherAssistantToken}` },
-      });
-      assert.equal(outOfScope.status, 404);
+      assert.equal(formBeforeEdit.status, "EM_PREENCHIMENTO");
 
       assert.deepEqual(formBeforeEdit.secoes, []);
+
+      const sectionPath = `${formPath}/secoes/socializacao`;
+      const assistantSection = await fetch(sectionPath, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${assistantToken}`,
+        },
+        body: JSON.stringify({
+          conteudo: { nota: 5, comentario: "Assistente não participa." },
+        }),
+      });
+      assert.equal(assistantSection.status, 403);
+      const coordinatorSection = await fetch(sectionPath, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${coordinatorToken}`,
+        },
+        body: JSON.stringify({
+          conteudo: { nota: 5, comentario: "Preenchido pela coordenação." },
+        }),
+      });
+      assert.equal(coordinatorSection.status, 200);
 
       const pdf = Buffer.from("%PDF-1.7\nsynthetic integration file");
       async function uploadPdf(filename: string): Promise<Response> {
@@ -445,7 +443,7 @@ test(
         );
         return fetch(`${formPath}/anexos`, {
           method: "POST",
-          headers: { Authorization: `Bearer ${assistantToken}` },
+          headers: { Authorization: `Bearer ${coordinatorToken}` },
           body,
         });
       }
@@ -460,7 +458,7 @@ test(
 
       const download = await fetch(
         `${formPath}/anexos/${uploaded.id}`,
-        { headers: { Authorization: `Bearer ${assistantToken}` } },
+        { headers: { Authorization: `Bearer ${coordinatorToken}` } },
       );
       assert.equal(download.status, 200);
       assert.equal(download.headers.get("content-type"), "application/pdf");
@@ -502,15 +500,19 @@ test(
           body: "{}",
         },
       );
-      assert.equal(assistantSignature.status, 201);
+      assert.equal(assistantSignature.status, 403);
 
       const approvedResponse = await fetch(formPath, {
-        headers: { Authorization: `Bearer ${assistantToken}` },
+        headers: { Authorization: `Bearer ${coordinatorToken}` },
       });
       assert.equal(approvedResponse.status, 200);
       const approvedForm = await approvedResponse.json();
       assert.equal(approvedForm.status, "APROVADO");
-      assert.equal(approvedForm.assinaturas.length, 2);
+      assert.equal(approvedForm.assinaturas.length, 1);
+      const assistantApprovedRead = await fetch(formPath, {
+        headers: { Authorization: `Bearer ${assistantToken}` },
+      });
+      assert.equal(assistantApprovedRead.status, 403);
 
       const persisted = await pool.query<{
         formulario_status: string;
@@ -541,11 +543,11 @@ test(
       );
       assert.deepEqual(persisted.rows[0], {
         formulario_status: "APROVADO",
-        solicitacao_status: "APROVADA",
-        assinatura_count: 2,
+        solicitacao_status: "DEFERIDA",
+        assinatura_count: 1,
         anexo_count: 1,
         anexo_path: [...storage.uploadedPaths][0],
-        aprovado_por: assistant.id,
+        aprovado_por: coordinator.id,
       });
     } finally {
       for (const objectPath of storage.uploadedPaths) {

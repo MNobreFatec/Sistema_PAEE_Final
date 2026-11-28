@@ -41,7 +41,6 @@ export interface FormularioAccessContext {
   solicitacaoId: string;
   alunoId: string;
   criadoPor: string;
-  assistenteAutorId: string | null;
   status: StatusFormulario;
   categoriaDeficiencia: CategoriaDeficiencia;
   atorInternoId: string;
@@ -76,7 +75,6 @@ interface AccessContextRow extends QueryResultRow {
   formulario_id_interno: string;
   formulario_public_id: string;
   formulario_status: string;
-  assistente_autor_public_id: string | null;
   solicitacao_public_id: string;
   aluno_public_id: string;
   criado_por_public_id: string;
@@ -161,9 +159,6 @@ function mapAccessContext(row: AccessContextRow): FormularioAccessContext {
     ),
     alunoId: formatPublicId(alunoPublicIdPrefix, row.aluno_public_id),
     criadoPor: formatPublicId(usuarioPublicIdPrefix, row.criado_por_public_id),
-    assistenteAutorId: row.assistente_autor_public_id
-      ? formatPublicId(usuarioPublicIdPrefix, row.assistente_autor_public_id)
-      : null,
     status: parseFormularioStatus(row.formulario_status),
     categoriaDeficiencia: row.categoria_deficiencia,
     atorInternoId: row.ator_id_interno,
@@ -245,7 +240,7 @@ export class FormularioRepository implements FormularioStore {
     if (!actorUuid) {
       throw new ApiError(401, "TOKEN_INVALIDO", "Token inválido ou expirado.");
     }
-    if (perfil !== "COORDENADOR" && perfil !== "ASSISTENTE") {
+    if (perfil !== "COORDENADOR") {
       throw new ApiError(403, "PERMISSAO_NEGADA", "Acesso não permitido.");
     }
 
@@ -264,28 +259,9 @@ export class FormularioRepository implements FormularioStore {
         AND ator.ativo = TRUE
        JOIN public.tipos_usuario AS tipo_ator
          ON tipo_ator.id_tipo_usuario = ator.id_tipo_usuario
-       WHERE (
-         ($2 = 'COORDENADOR' AND tipo_ator.codigo = 'COORDENADOR')
-         OR (
-           $2 = 'ASSISTENTE'
-           AND tipo_ator.codigo = 'ASSISTENTE'
-           AND (
-             f.id_assistente_autor IS NULL
-             OR f.id_assistente_autor = ator.id_usuario
-           )
-           AND EXISTS (
-             SELECT 1
-             FROM public.designacoes AS d
-             WHERE d.id_aluno = s.id_aluno
-               AND d.id_assistente = ator.id_usuario
-               AND d.data_inicio <= CURRENT_DATE
-               AND d.encerrada_em IS NULL
-               AND (d.data_fim IS NULL OR d.data_fim >= CURRENT_DATE)
-           )
-         )
-       )
+       WHERE tipo_ator.codigo = 'COORDENADOR'
        ORDER BY f.criado_em DESC, f.id_formulario DESC`,
-      [actorUuid, perfil],
+      [actorUuid],
     );
 
     return result.rows.map((row) => ({
@@ -304,7 +280,6 @@ export class FormularioRepository implements FormularioStore {
     executor: FormularioQueryExecutor,
     formularioUuid: string,
     actorUuid: string,
-    perfil: PerfilPaee,
     forUpdate = false,
   ): Promise<AccessContextRow | null> {
     const result = await executor.query<AccessContextRow>(
@@ -312,7 +287,6 @@ export class FormularioRepository implements FormularioStore {
          f.id_formulario::text AS formulario_id_interno,
          f.public_id::text AS formulario_public_id,
          f.status AS formulario_status,
-         autor.public_id::text AS assistente_autor_public_id,
          s.public_id::text AS solicitacao_public_id,
          a.public_id::text AS aluno_public_id,
          criador.public_id::text AS criado_por_public_id,
@@ -329,36 +303,15 @@ export class FormularioRepository implements FormularioStore {
          ON categoria.id_categoria = s.id_categoria_snapshot
        JOIN public.usuarios AS criador
          ON criador.id_usuario = s.criado_por
-       LEFT JOIN public.usuarios AS autor
-         ON autor.id_usuario = f.id_assistente_autor
        JOIN public.usuarios AS ator
          ON ator.public_id = $2::uuid
         AND ator.ativo = TRUE
        JOIN public.tipos_usuario AS tipo_ator
          ON tipo_ator.id_tipo_usuario = ator.id_tipo_usuario
        WHERE f.public_id = $1::uuid
-         AND (
-           ($3 = 'COORDENADOR' AND tipo_ator.codigo = 'COORDENADOR')
-           OR (
-             $3 = 'ASSISTENTE'
-             AND tipo_ator.codigo = 'ASSISTENTE'
-             AND (
-               f.id_assistente_autor IS NULL
-               OR f.id_assistente_autor = ator.id_usuario
-             )
-             AND EXISTS (
-               SELECT 1
-               FROM public.designacoes AS d
-               WHERE d.id_aluno = s.id_aluno
-                 AND d.id_assistente = ator.id_usuario
-                 AND d.data_inicio <= CURRENT_DATE
-                 AND d.encerrada_em IS NULL
-                 AND (d.data_fim IS NULL OR d.data_fim >= CURRENT_DATE)
-             )
-           )
-         )
+         AND tipo_ator.codigo = 'COORDENADOR'
        ${forUpdate ? "FOR UPDATE OF f" : ""}`,
-      [formularioUuid, actorUuid, perfil],
+      [formularioUuid, actorUuid],
     );
 
     return result.rows[0] ?? null;
@@ -377,7 +330,7 @@ export class FormularioRepository implements FormularioStore {
     if (
       !formularioUuid ||
       !actorUuid ||
-      (perfil !== "COORDENADOR" && perfil !== "ASSISTENTE")
+      perfil !== "COORDENADOR"
     ) {
       return null;
     }
@@ -386,7 +339,6 @@ export class FormularioRepository implements FormularioStore {
       this.pool,
       formularioUuid,
       actorUuid,
-      perfil,
     );
     return row ? mapAccessContext(row) : null;
   }
@@ -450,7 +402,6 @@ export class FormularioRepository implements FormularioStore {
     return {
       id: context.formularioId,
       solicitacaoId: context.solicitacaoId,
-      assistenteAutorId: context.assistenteAutorId,
       status: context.status,
       criadoEm: context.criadoEm,
       atualizadoEm: context.atualizadoEm,
@@ -491,7 +442,6 @@ export class FormularioRepository implements FormularioStore {
         client,
         formularioUuid,
         actorUuid,
-        "ASSISTENTE",
         true,
       );
       if (!row) {
@@ -577,13 +527,12 @@ export class FormularioRepository implements FormularioStore {
 
       const updatedForm = await client.query(
         `UPDATE public.formularios
-         SET id_assistente_autor = COALESCE(id_assistente_autor, $2),
-             status = 'EM_PREENCHIMENTO',
+         SET status = 'EM_PREENCHIMENTO',
              atualizado_em = NOW()
          WHERE id_formulario = $1
            AND status IN ('RASCUNHO', 'EM_PREENCHIMENTO')
          RETURNING id_formulario`,
-        [context.idInterno, context.atorInternoId],
+        [context.idInterno],
       );
       if (updatedForm.rows.length !== 1) {
         throw new ApiError(

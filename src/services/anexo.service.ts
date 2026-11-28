@@ -55,23 +55,23 @@ function toPublicAnexo(anexo: AnexoFormularioPersistido): AnexoFormulario {
 function assertCanUpload(
   form: FormularioDetalhe,
   actor: FormularioAtor,
-): asserts actor is FormularioAtor & { perfil: "COORDENADOR" | "ASSISTENTE" } {
-  if (actor.perfil !== "COORDENADOR" && actor.perfil !== "ASSISTENTE") {
+): asserts actor is FormularioAtor & { perfil: "COORDENADOR" } {
+  if (actor.perfil !== "COORDENADOR") {
     throw new ApiError(403, "PERMISSAO_NEGADA", "Acesso não permitido.");
   }
   const latestSignature = form.assinaturas.at(-1);
-  const canUploadBeforeSignatures =
+  const canUploadBeforeDecision =
     (form.status === "RASCUNHO" || form.status === "EM_PREENCHIMENTO") &&
     form.assinaturas.length === 0;
-  const canReplaceAfterOwnSignature =
+  const canReplaceAfterCoordinatorSignature =
     form.status === "AGUARDANDO_ASSINATURAS" &&
     latestSignature?.usuarioId === actor.id &&
-    latestSignature.papel === actor.perfil;
-  if (!canUploadBeforeSignatures && !canReplaceAfterOwnSignature) {
+    latestSignature.papel === "COORDENADOR";
+  if (!canUploadBeforeDecision && !canReplaceAfterCoordinatorSignature) {
     throw new ApiError(
       409,
       "FORMULARIO_BLOQUEADO",
-      "Somente o último perfil que assinou pode substituir o PDF enquanto as assinaturas estão em andamento.",
+      "Somente a coordenação pode substituir o PDF antes do deferimento.",
     );
   }
 }

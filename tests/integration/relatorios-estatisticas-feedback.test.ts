@@ -59,7 +59,7 @@ function previousMonthDate(date: string): string {
 }
 
 test(
-  "assistente preenche formulário e relatório, coordenação assina no seletor e assistente finaliza",
+  "coordenação preenche e defere formulário PAEE; o fluxo separado de relatório mantém participação do assistente",
   { skip: !enabled },
   async () => {
     const env = loadEnv();
@@ -315,7 +315,7 @@ test(
           method: "PUT",
           headers: {
             "Content-Type": "application/json",
-            Authorization: `Bearer ${assistantToken}`,
+            Authorization: `Bearer ${coordinatorToken}`,
           },
           body: JSON.stringify({
             conteudo: {
@@ -329,7 +329,7 @@ test(
       assert.equal(
         saveFormSectionResponse.status,
         200,
-        `O assistente não conseguiu preencher o formulário: ${saveFormSectionBody}`,
+        `A coordenação não conseguiu preencher o formulário PAEE: ${saveFormSectionBody}`,
       );
       const formReadyForCoordination = await pool.query<{
         form_status: string;
@@ -349,7 +349,7 @@ test(
       assert.deepEqual(formReadyForCoordination.rows[0], {
         form_status: "EM_PREENCHIMENTO",
         solicitation_status: "EM_PREENCHIMENTO",
-        assistant_author_id: assistant.id,
+        assistant_author_id: null,
       });
 
       const reportInput = {
@@ -555,7 +555,9 @@ test(
           `/api/v1/formularios/${formSolicitation.formulario_id}/assinaturas`,
         ) && response.request().method() === "POST"
       );
-      await page.getByRole("button", { name: "Assinar como coordenação" }).click();
+      await page.getByRole("button", {
+        name: "Assinar e deferir solicitação",
+      }).click();
       const coordinatorFormSignature = await coordinatorFormSignaturePromise;
       const coordinatorFormSignatureBody = await coordinatorFormSignature.text();
       assert.equal(
@@ -569,7 +571,7 @@ test(
       );
       await page.waitForFunction(() =>
         document.querySelector("#formularioDetalhes")?.textContent
-          ?.includes("Aguardando assinaturas") ?? false,
+          ?.includes("Aprovado") ?? false,
       );
       assert.equal(await page.locator("#assinarFormulario").isDisabled(), true);
       const formAfterCoordinatorSignature = await pool.query<{
@@ -593,8 +595,8 @@ test(
         [formSolicitation.formulario_id.slice("frm_".length)],
       );
       assert.deepEqual(formAfterCoordinatorSignature.rows[0], {
-        form_status: "AGUARDANDO_ASSINATURAS",
-        solicitation_status: "AGUARDANDO_ASSINATURAS",
+        form_status: "APROVADO",
+        solicitation_status: "DEFERIDA",
         signatures: ["COORDENADOR"],
       });
 
@@ -673,33 +675,10 @@ test(
       await page.waitForURL(/tela_login\.html$/);
       await loginInBrowser("assistente");
       await page.goto(`${frontendUrl}/paginas/assinaturas.html`);
-      await selectAndVerifyForm(/Aguardando assinaturas/);
-      const assistantFormSignaturePromise = page.waitForResponse((response) =>
-        response.url().includes(
-          `/api/v1/formularios/${formSolicitation.formulario_id}/assinaturas`,
-        ) && response.request().method() === "POST"
-      );
-      await page.getByRole("button", {
-        name: "Assinar e finalizar como assistente",
-      }).click();
-      const assistantFormSignature = await assistantFormSignaturePromise;
-      const assistantFormSignatureBody = await assistantFormSignature.text();
       assert.equal(
-        assistantFormSignature.status(),
-        201,
-        `A assinatura final do assistente falhou: ${assistantFormSignatureBody}`,
-      );
-      assert.equal(
-        (JSON.parse(assistantFormSignatureBody) as { papel: string }).papel,
-        "ASSISTENTE",
-      );
-      await page.waitForFunction(() =>
-        document.querySelector("#formularioDetalhes")?.textContent
-          ?.includes("Aprovado") ?? false,
-      );
-      assert.match(
-        await page.locator("#formularioDetalhes").innerText(),
-        /COORDENADOR[\s\S]*ASSISTENTE/,
+        await page.locator("#assinaturaForm").isVisible(),
+        false,
+        "O fluxo de formulário PAEE não deve ser exibido ao assistente.",
       );
       const approvedForm = await pool.query<{
         form_status: string;
@@ -723,8 +702,8 @@ test(
       );
       assert.deepEqual(approvedForm.rows[0], {
         form_status: "APROVADO",
-        solicitation_status: "APROVADA",
-        signatures: ["COORDENADOR", "ASSISTENTE"],
+        solicitation_status: "DEFERIDA",
+        signatures: ["COORDENADOR"],
       });
 
       await selectAndVerifyReport(

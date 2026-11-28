@@ -1,7 +1,6 @@
 import type { QueryResultRow } from "pg";
 import { ApiError } from "../errors/ApiError.js";
 import type { AnexoFormularioPersistido } from "../models/Anexo.js";
-import type { PerfilPaee } from "../models/Usuario.js";
 import type {
   FormularioDatabasePool,
   FormularioQueryClient,
@@ -10,7 +9,7 @@ import type {
 export interface SaveAnexoMetadataInput {
   formularioId: string;
   actorId: string;
-  perfil: "COORDENADOR" | "ASSISTENTE";
+  perfil: "COORDENADOR";
   storageBucket: string;
   storagePath: string;
   nomeOriginal: string;
@@ -41,10 +40,8 @@ interface FormularioRow extends QueryResultRow {
   formulario_id_interno: string;
   formulario_public_id: string;
   formulario_status: string;
-  assistente_autor_id_interno: string | null;
   solicitacao_id_interno: string;
   solicitacao_status: string;
-  aluno_id_interno: string;
 }
 
 interface UsuarioRow extends QueryResultRow {
@@ -97,7 +94,7 @@ function formatPublicId(prefix: string, uuid: string): string {
 
 function assertActor(
   actor: UsuarioRow | undefined,
-  expectedRole: "COORDENADOR" | "ASSISTENTE",
+  expectedRole: "COORDENADOR",
 ): asserts actor is UsuarioRow {
   if (!actor || actor.perfil !== expectedRole) {
     throw new ApiError(403, "PERMISSAO_NEGADA", "Acesso não permitido.");
@@ -138,10 +135,8 @@ export class AnexoRepository implements AnexoStore {
          f.id_formulario::text AS formulario_id_interno,
          f.public_id::text AS formulario_public_id,
          f.status AS formulario_status,
-         f.id_assistente_autor::text AS assistente_autor_id_interno,
          s.id_solicitacao::text AS solicitacao_id_interno,
-         s.status AS solicitacao_status,
-         s.id_aluno::text AS aluno_id_interno
+         s.status AS solicitacao_status
        FROM public.formularios AS f
        JOIN public.solicitacoes AS s
          ON s.id_solicitacao = f.id_solicitacao
@@ -178,7 +173,6 @@ export class AnexoRepository implements AnexoStore {
     client: FormularioQueryClient,
     form: FormularioRow,
     actorId: string,
-    perfil: "COORDENADOR" | "ASSISTENTE",
   ): Promise<void> {
     const unstarted =
       (form.formulario_status === "RASCUNHO" ||
@@ -193,50 +187,18 @@ export class AnexoRepository implements AnexoStore {
       [form.formulario_id_interno],
     );
     const latestSignature = signatures.rows[0];
-    const canReplaceAfterOwnSignature =
+    const canReplaceAfterCoordinatorSignature =
       form.formulario_status === "AGUARDANDO_ASSINATURAS" &&
       form.solicitacao_status === "AGUARDANDO_ASSINATURAS" &&
       latestSignature?.usuario_id_interno === actorId &&
-      latestSignature.papel_snapshot === perfil;
-    if (!unstarted && !canReplaceAfterOwnSignature) {
+      latestSignature.papel_snapshot === "COORDENADOR";
+    if (!unstarted && !canReplaceAfterCoordinatorSignature) {
       throw new ApiError(
         409,
         "FORMULARIO_BLOQUEADO",
-        "Somente o último perfil que assinou pode substituir o PDF enquanto as assinaturas estão em andamento.",
+        "Somente a coordenação pode substituir o PDF antes do deferimento.",
       );
     }
-
-    if (perfil === "ASSISTENTE") {
-      if (
-        form.assistente_autor_id_interno &&
-        form.assistente_autor_id_interno !== actorId
-      ) {
-        throw new ApiError(
-          403,
-          "ASSISTENTE_NAO_AUTOR",
-          "Somente o assistente autor pode enviar o anexo.",
-        );
-      }
-
-      const assignment = await client.query(
-        `SELECT 1
-         FROM public.designacoes AS d
-         WHERE d.id_aluno = $1
-           AND d.id_assistente = $2
-           AND d.data_inicio <= CURRENT_DATE
-           AND (d.data_fim IS NULL OR d.data_fim >= CURRENT_DATE)
-         LIMIT 1`,
-        [form.aluno_id_interno, actorId],
-      );
-      if (assignment.rows.length === 0) {
-        throw new ApiError(
-          403,
-          "DESIGNACAO_INATIVA",
-          "É necessária uma designação ativa para enviar o anexo.",
-        );
-      }
-    }
-
   }
 
   async saveMetadata(
@@ -280,7 +242,6 @@ export class AnexoRepository implements AnexoStore {
         client,
         form,
         actor.usuario_id_interno,
-        input.perfil,
       );
 
       const previous = await client.query<ObjetoAnteriorRow>(

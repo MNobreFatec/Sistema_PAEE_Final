@@ -24,7 +24,7 @@ export class AssinaturaService implements AssinaturaServicePort {
     formularioId: string,
     actor: AssinaturaAtor,
   ): Promise<AssinaturaFormulario> {
-    if (actor.perfil !== "COORDENADOR" && actor.perfil !== "ASSISTENTE") {
+    if (actor.perfil !== "COORDENADOR") {
       throw new ApiError(403, "PERMISSAO_NEGADA", "Acesso não permitido.");
     }
 

@@ -21,7 +21,7 @@ import type { PrivateObjectStorage } from "../src/storage/privateObjectStorage.j
 const formularioId = "frm_11111111-1111-4111-8111-111111111111";
 const actorId = "usr_cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const anexoId = "ane_22222222-2222-4222-8222-222222222222";
-const actor: FormularioAtor = { id: actorId, perfil: "ASSISTENTE" };
+const actor: FormularioAtor = { id: actorId, perfil: "COORDENADOR" };
 const pdf = Buffer.from("%PDF-1.7\nsynthetic");
 const storageBucket = "paee-documentos";
 
@@ -31,7 +31,6 @@ function createFormulario(
   return {
     id: formularioId,
     solicitacaoId: "sol_33333333-3333-4333-8333-333333333333",
-    assistenteAutorId: actorId,
     status: "EM_PREENCHIMENTO",
     criadoEm: "2026-11-23T12:00:00.000Z",
     atualizadoEm: "2026-11-23T12:00:00.000Z",
@@ -218,6 +217,22 @@ test("upload bloqueia perfil, estado ou assinatura incompatível antes do Storag
   );
   assert.equal(calls.puts.length, 0);
 
+  const assistantAttempt = createService();
+  await assert.rejects(
+    assistantAttempt.service.upload(
+      formularioId,
+      { id: actorId, perfil: "ASSISTENTE" },
+      {
+        buffer: pdf,
+        originalname: "laudo.pdf",
+        mimetype: "application/pdf",
+      },
+    ),
+    (error: unknown) =>
+      error instanceof ApiError && error.statusCode === 403,
+  );
+  assert.equal(assistantAttempt.calls.puts.length, 0);
+
   const signedByCurrentActor = createService({
     form: createFormulario({
       status: "AGUARDANDO_ASSINATURAS",
@@ -225,7 +240,7 @@ test("upload bloqueia perfil, estado ou assinatura incompatível antes do Storag
         id: "asi_44444444-4444-4444-8444-444444444444",
         formularioId,
         usuarioId: actorId,
-        papel: "ASSISTENTE",
+        papel: "COORDENADOR",
         assinadoEm: "2026-11-23T12:00:00.000Z",
       }],
     }),
@@ -341,7 +356,7 @@ test("download não lê Storage quando o bucket do metadado diverge da configura
   assert.equal(storageReads, 0);
 });
 
-test("repositório grava metadados sob lock e permite substituir após a própria assinatura mais recente", async () => {
+test("repositório grava metadados sob lock e não permite atuação do assistente", async () => {
   const queries: string[] = [];
   let latestSignature: QueryResultRow | undefined;
   let formularioStatus = "EM_PREENCHIMENTO";
@@ -369,11 +384,9 @@ test("repositório grava metadados sob lock e permite substituir após a própri
           {
             usuario_id_interno: "actor-internal",
             usuario_public_id: actorId.slice(4),
-            perfil: "ASSISTENTE",
+            perfil: "COORDENADOR",
           },
         ];
-      } else if (sql.includes("public.designacoes")) {
-        rows = [{}];
       } else if (sql.includes("public.assinaturas_formulario")) {
         rows = latestSignature ? [latestSignature] : [];
       } else if (sql.includes("FROM public.anexos_formulario")) {
@@ -419,7 +432,7 @@ test("repositório grava metadados sob lock e permite substituir após a própri
   const input: SaveAnexoMetadataInput = {
     formularioId,
     actorId,
-    perfil: "ASSISTENTE",
+    perfil: "COORDENADOR",
     storageBucket,
     storagePath: `${formularioId.slice(4)}/new-object.pdf`,
     nomeOriginal: "laudo.pdf",
@@ -447,7 +460,7 @@ test("repositório grava metadados sob lock e permite substituir após a própri
 
   latestSignature = {
     usuario_id_interno: "actor-internal",
-    papel_snapshot: "ASSISTENTE",
+    papel_snapshot: "COORDENADOR",
   };
   formularioStatus = "AGUARDANDO_ASSINATURAS";
   solicitacaoStatus = "AGUARDANDO_ASSINATURAS";

@@ -19,12 +19,9 @@ interface FormularioRow extends QueryResultRow {
   formulario_id_interno: string;
   formulario_public_id: string;
   formulario_status: string;
-  assistente_autor_id_interno: string | null;
-  assistente_autor_public_id: string | null;
   solicitacao_id_interno: string;
   solicitacao_public_id: string;
   solicitacao_status: string;
-  aluno_id_interno: string;
 }
 
 interface UsuarioRow extends QueryResultRow {
@@ -43,10 +40,6 @@ interface AssinaturaRow extends QueryResultRow {
 interface CriadaAssinaturaRow extends QueryResultRow {
   public_id: string;
   assinado_em: Date;
-}
-
-interface IdRow extends QueryResultRow {
-  id: string;
 }
 
 const formularioPublicIdPrefix = "frm_";
@@ -123,17 +116,12 @@ export class AssinaturaRepository {
          f.id_formulario::text AS formulario_id_interno,
          f.public_id::text AS formulario_public_id,
          f.status AS formulario_status,
-         f.id_assistente_autor::text AS assistente_autor_id_interno,
-         autor.public_id::text AS assistente_autor_public_id,
          s.id_solicitacao::text AS solicitacao_id_interno,
          s.public_id::text AS solicitacao_public_id,
-         s.status AS solicitacao_status,
-         s.id_aluno::text AS aluno_id_interno
+         s.status AS solicitacao_status
        FROM public.formularios AS f
        JOIN public.solicitacoes AS s
          ON s.id_solicitacao = f.id_solicitacao
-       LEFT JOIN public.usuarios AS autor
-         ON autor.id_usuario = f.id_assistente_autor
        WHERE f.public_id = $1::uuid
        FOR UPDATE OF s, f`,
       [formularioUuid],
@@ -192,32 +180,6 @@ export class AssinaturaRepository {
     );
   }
 
-  private async assertActiveAssignment(
-    client: FormularioQueryClient,
-    form: FormularioRow,
-    actorId: string,
-  ): Promise<void> {
-    const result = await client.query(
-      `SELECT 1
-       FROM public.designacoes AS d
-       WHERE d.id_aluno = $1
-         AND d.id_assistente = $2
-         AND d.data_inicio <= CURRENT_DATE
-         AND d.encerrada_em IS NULL
-         AND (d.data_fim IS NULL OR d.data_fim >= CURRENT_DATE)
-       LIMIT 1
-       FOR SHARE OF d`,
-      [form.aluno_id_interno, actorId],
-    );
-    if (result.rows.length === 0) {
-      throw new ApiError(
-        403,
-        "DESIGNACAO_INATIVA",
-        "É necessária uma designação ativa para assinar o formulário.",
-      );
-    }
-  }
-
   async assinar(
     formularioId: string,
     actor: AssinaturaAtor,
@@ -252,8 +214,14 @@ export class AssinaturaRepository {
         usuarioPublicIdPrefix,
         actorRow.usuario_public_id,
       );
+      if (actor.perfil !== "COORDENADOR") {
+        throw new ApiError(
+          403,
+          "PERMISSAO_NEGADA",
+          "Somente a coordenação pode assinar e deferir a solicitação PAEE.",
+        );
+      }
 
-      let assignedAssistantId = form.assistente_autor_id_interno;
       const signatures = await this.findSignaturesForUpdate(
         client,
         form.formulario_id_interno,
@@ -274,100 +242,29 @@ export class AssinaturaRepository {
         );
       }
 
-      if (actor.perfil === "COORDENADOR") {
-        if (
-          form.formulario_status !== "EM_PREENCHIMENTO" ||
-          form.solicitacao_status !== "EM_PREENCHIMENTO"
-        ) {
-          throw new ApiError(
-            409,
-            "FORMULARIO_FORA_DE_ESTADO",
-            "O formulário e a solicitação não estão prontos para a assinatura da coordenação.",
-          );
-        }
-        if (signatures.length > 0) {
-          throw new ApiError(
-            409,
-            "ORDEM_ASSINATURA_INVALIDA",
-            "A coordenação deve assinar primeiro.",
-          );
-        }
-        const activeAssistants = await client.query<IdRow>(
-          `SELECT d.id_assistente::text AS id
-           FROM public.designacoes AS d
-           JOIN public.usuarios AS assistente
-             ON assistente.id_usuario = d.id_assistente
-           JOIN public.tipos_usuario AS tipo
-             ON tipo.id_tipo_usuario = assistente.id_tipo_usuario
-           WHERE d.id_aluno = $1
-             AND d.data_inicio <= CURRENT_DATE
-             AND d.encerrada_em IS NULL
-             AND (d.data_fim IS NULL OR d.data_fim >= CURRENT_DATE)
-             AND assistente.ativo = TRUE
-             AND tipo.codigo = 'ASSISTENTE'
-           LIMIT 2
-           FOR SHARE OF d, assistente`,
-          [form.aluno_id_interno],
-        );
-        if (activeAssistants.rows.length !== 1) {
-          throw new ApiError(
-            409,
-            "DESIGNACAO_INATIVA",
-            "É necessária uma única designação ativa para iniciar as assinaturas.",
-          );
-        }
-        const designatedAssistant = activeAssistants.rows[0];
-        if (
-          assignedAssistantId &&
-          assignedAssistantId !== designatedAssistant?.id
-        ) {
-          throw new ApiError(
-            409,
-            "DESIGNACAO_INATIVA",
-            "O autor do formulário não corresponde à designação ativa.",
-          );
-        }
-        assignedAssistantId = designatedAssistant?.id ?? null;
-      } else {
-        if (
-          form.formulario_status !== "AGUARDANDO_ASSINATURAS" ||
-          form.solicitacao_status !== "AGUARDANDO_ASSINATURAS"
-        ) {
-          throw new ApiError(
-            409,
-            "FORMULARIO_FORA_DE_ESTADO",
-            "O formulário ainda não está aguardando a assinatura do assistente.",
-          );
-        }
-        if (!signatures.some((signature) => signature.papel === "COORDENADOR")) {
-          throw new ApiError(
-            409,
-            "ORDEM_ASSINATURA_INVALIDA",
-            "A coordenação deve assinar primeiro.",
-          );
-        }
-        if (signatures.some((signature) => signature.papel === "ASSISTENTE")) {
-          throw new ApiError(
-            409,
-            "PAPEL_JA_ASSINOU",
-            "O assistente já registrou a assinatura deste formulário.",
-          );
-        }
-        if (
-          form.assistente_autor_id_interno !== actorRow.usuario_id_interno
-        ) {
-          throw new ApiError(
-            403,
-            "ASSISTENTE_NAO_AUTOR",
-            "Somente o assistente autor pode assinar.",
-          );
-        }
-        await this.assertActiveAssignment(
-          client,
-          form,
-          actorRow.usuario_id_interno,
+      const estadoLegadoAguardando =
+        form.formulario_status === "AGUARDANDO_ASSINATURAS" &&
+        form.solicitacao_status === "AGUARDANDO_ASSINATURAS";
+      const estadoAtualPreenchimento =
+        form.formulario_status === "EM_PREENCHIMENTO" &&
+        form.solicitacao_status === "EM_PREENCHIMENTO";
+      if (!estadoLegadoAguardando && !estadoAtualPreenchimento) {
+        throw new ApiError(
+          409,
+          "FORMULARIO_FORA_DE_ESTADO",
+          "O formulário e a solicitação não estão prontos para a assinatura da coordenação.",
         );
       }
+      if (signatures.length > 0) {
+        throw new ApiError(
+          409,
+          "ASSINATURA_DUPLICADA",
+          "A coordenação já assinou este formulário.",
+        );
+      }
+      const statusAnterior = estadoLegadoAguardando
+        ? "AGUARDANDO_ASSINATURAS"
+        : "EM_PREENCHIMENTO";
 
       const inserted = await client.query<CriadaAssinaturaRow>(
         `INSERT INTO public.assinaturas_formulario
@@ -385,111 +282,43 @@ export class AssinaturaRepository {
         throw new Error("INSERT de assinatura não retornou o registro criado.");
       }
 
-      if (actor.perfil === "COORDENADOR") {
-        const requestTransition = await client.query(
-          `UPDATE public.solicitacoes
-           SET status = 'AGUARDANDO_ASSINATURAS', atualizado_em = NOW()
-           WHERE id_solicitacao = $1
-             AND status = 'EM_PREENCHIMENTO'
-           RETURNING id_solicitacao`,
-          [form.solicitacao_id_interno],
+      const formTransition = await client.query(
+        `UPDATE public.formularios
+         SET status = 'APROVADO',
+             aprovado_por = $2,
+             aprovado_em = NOW(),
+             atualizado_em = NOW()
+         WHERE id_formulario = $1
+           AND status = $3
+         RETURNING id_formulario`,
+        [
+          form.formulario_id_interno,
+          actorRow.usuario_id_interno,
+          statusAnterior,
+        ],
+      );
+      if (formTransition.rows.length !== 1) {
+        throw new ApiError(
+          409,
+          "TRANSICAO_FORMULARIO_INVALIDA",
+          "O formulário não está pronto para a assinatura da coordenação.",
         );
-        if (requestTransition.rows.length !== 1) {
-          throw new ApiError(
-            409,
-            "TRANSICAO_SOLICITACAO_INVALIDA",
-            "A solicitação não está pronta para iniciar as assinaturas.",
-          );
-        }
+      }
 
-        const formTransition = await client.query(
-          `UPDATE public.formularios
-            SET id_assistente_autor = COALESCE(id_assistente_autor, $2),
-                status = 'AGUARDANDO_ASSINATURAS',
-                atualizado_em = NOW()
-           WHERE id_formulario = $1
-             AND status = 'EM_PREENCHIMENTO'
-           RETURNING id_formulario`,
-           [form.formulario_id_interno, assignedAssistantId],
+      const requestTransition = await client.query(
+        `UPDATE public.solicitacoes
+         SET status = 'DEFERIDA', atualizado_em = NOW()
+         WHERE id_solicitacao = $1
+           AND status = $2
+         RETURNING id_solicitacao`,
+        [form.solicitacao_id_interno, statusAnterior],
+      );
+      if (requestTransition.rows.length !== 1) {
+        throw new ApiError(
+          409,
+          "TRANSICAO_SOLICITACAO_INVALIDA",
+          "A solicitação não está pronta para o deferimento.",
         );
-        if (formTransition.rows.length !== 1) {
-          throw new ApiError(
-            409,
-            "TRANSICAO_FORMULARIO_INVALIDA",
-            "O formulário não está pronto para iniciar as assinaturas.",
-          );
-        }
-        const activeAssistants = await client.query<IdRow>(
-          `SELECT d.id_assistente::text AS id
-           FROM public.designacoes AS d
-           JOIN public.usuarios AS assistente
-             ON assistente.id_usuario = d.id_assistente
-           JOIN public.tipos_usuario AS tipo
-             ON tipo.id_tipo_usuario = assistente.id_tipo_usuario
-           WHERE d.id_aluno = $1
-             AND d.data_inicio <= CURRENT_DATE
-             AND d.encerrada_em IS NULL
-             AND (d.data_fim IS NULL OR d.data_fim >= CURRENT_DATE)
-             AND assistente.ativo = TRUE
-             AND tipo.codigo = 'ASSISTENTE'
-           LIMIT 2
-           FOR SHARE OF d, assistente`,
-          [form.aluno_id_interno],
-        );
-        if (activeAssistants.rows.length !== 1) {
-          throw new ApiError(
-            409,
-            "DESIGNACAO_INATIVA",
-            "É necessária uma única designação ativa para iniciar as assinaturas.",
-          );
-        }
-        const designatedAssistant = activeAssistants.rows[0];
-        if (
-          assignedAssistantId &&
-          assignedAssistantId !== designatedAssistant?.id
-        ) {
-          throw new ApiError(
-            409,
-            "DESIGNACAO_INATIVA",
-            "O autor do formulário não corresponde à designação ativa.",
-          );
-        }
-        assignedAssistantId = designatedAssistant?.id ?? null;
-      } else {
-        const formTransition = await client.query(
-          `UPDATE public.formularios
-           SET status = 'APROVADO',
-               aprovado_por = $2,
-               aprovado_em = NOW(),
-               atualizado_em = NOW()
-           WHERE id_formulario = $1
-             AND status = 'AGUARDANDO_ASSINATURAS'
-           RETURNING id_formulario`,
-          [form.formulario_id_interno, actorRow.usuario_id_interno],
-        );
-        if (formTransition.rows.length !== 1) {
-          throw new ApiError(
-            409,
-            "TRANSICAO_FORMULARIO_INVALIDA",
-            "O formulário não está pronto para a assinatura final.",
-          );
-        }
-
-        const requestTransition = await client.query(
-          `UPDATE public.solicitacoes
-           SET status = 'APROVADA', atualizado_em = NOW()
-           WHERE id_solicitacao = $1
-             AND status = 'AGUARDANDO_ASSINATURAS'
-           RETURNING id_solicitacao`,
-          [form.solicitacao_id_interno],
-        );
-        if (requestTransition.rows.length !== 1) {
-          throw new ApiError(
-            409,
-            "TRANSICAO_SOLICITACAO_INVALIDA",
-            "A solicitação não está pronta para a assinatura final.",
-          );
-        }
       }
 
       await client.query(
@@ -513,15 +342,9 @@ export class AssinaturaRepository {
             ),
             papel: actor.perfil,
             status_formulario_anterior: form.formulario_status,
-            status_formulario_novo:
-              actor.perfil === "COORDENADOR"
-                ? "AGUARDANDO_ASSINATURAS"
-                : "APROVADO",
+            status_formulario_novo: "APROVADO",
             status_solicitacao_anterior: form.solicitacao_status,
-            status_solicitacao_novo:
-              actor.perfil === "COORDENADOR"
-                ? "AGUARDANDO_ASSINATURAS"
-                : "APROVADA",
+            status_solicitacao_novo: "DEFERIDA",
           }),
         ],
       );

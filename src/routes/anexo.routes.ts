@@ -16,7 +16,7 @@ export function createAnexoRouter(
   const requireAttachmentAccess = [
     authenticate(auth),
     requirePasswordChangeComplete(),
-    authorize("COORDENADOR", "ASSISTENTE"),
+    authorize("COORDENADOR"),
   ];
 
   router.post(

@@ -29,6 +29,10 @@ let solicitacaoRequestedBy: string | undefined;
 let historicoRequestedAlunoId: string | undefined;
 let statusUpdateRequestedId: string | undefined;
 let statusUpdateRequestedTo: string | undefined;
+let solicitacaoClassificationCalls = 0;
+let solicitacaoClassificationId: string | undefined;
+let solicitacaoClassificationActorId: string | undefined;
+let solicitacaoAttachmentDownloadCalls = 0;
 let designacaoCreateCalls = 0;
 let designacaoCreateActorId: string | undefined;
 let designacaoCreateAlunoId: string | undefined;
@@ -77,7 +81,12 @@ const anexoId = "ane_22222222-2222-4222-8222-222222222222";
 
 const solicitacoes: Pick<
   SolicitacaoService,
-  "criar" | "listar" | "obter" | "listarHistorico" | "alterarStatus"
+  | "criar"
+  | "listar"
+  | "obter"
+  | "listarHistorico"
+  | "alterarStatus"
+  | "classificar"
 > = {
   async criar(usuarioId, input) {
     solicitacaoCreateCalls += 1;
@@ -109,6 +118,8 @@ const solicitacoes: Pick<
       criadoEm: "2026-11-23T12:00:00.000Z",
       atualizadoEm: "2026-11-23T12:00:00.000Z",
       formularioId: "frm_22222222-2222-4222-8222-222222222222",
+      documentosEditaveis: true,
+      deficiencia: null,
     };
   },
   async listarHistorico(aluno) {
@@ -122,6 +133,16 @@ const solicitacoes: Pick<
       id: solicitacaoId,
       status,
       atualizadoEm: "2026-11-23T12:30:00.000Z",
+    };
+  },
+  async classificar(solicitacaoId, input, ator) {
+    solicitacaoClassificationCalls += 1;
+    solicitacaoClassificationId = solicitacaoId;
+    solicitacaoClassificationActorId = ator.id;
+    return {
+      id: solicitacaoId,
+      deficiencia: input.deficiencia,
+      categoriaDeficiencia: input.categoria_deficiencia,
     };
   },
 };
@@ -201,7 +222,6 @@ const formularios: FormularioServicePort = {
     return {
       id,
       solicitacaoId: "sol_22222222-2222-4222-8222-222222222222",
-      assistenteAutorId: assistenteId,
       status: "EM_PREENCHIMENTO",
       criadoEm: "2026-11-23T12:00:00.000Z",
       atualizadoEm: "2026-11-23T12:00:00.000Z",
@@ -209,7 +229,7 @@ const formularios: FormularioServicePort = {
         {
           nome: "socializacao",
           conteudo: { nota: 4, comentario: "Texto de avaliação." },
-          atualizadoPor: assistenteId,
+          atualizadoPor: coordenadorId,
           atualizadoEm: "2026-11-23T12:00:00.000Z",
         },
       ],
@@ -242,7 +262,7 @@ const formularios: FormularioServicePort = {
     };
   },
   async assinar(id, ator) {
-    if (ator.perfil !== "COORDENADOR" && ator.perfil !== "ASSISTENTE") {
+    if (ator.perfil !== "COORDENADOR") {
       throw new Error("Perfil não assinante não deveria chegar ao serviço.");
     }
 
@@ -511,7 +531,14 @@ before(async () => {
     anexosSolicitacao: {
       async listar() { throw new Error("Listagem de documentos não esperada neste teste."); },
       async enviar() { throw new Error("Envio de documentos não esperado neste teste."); },
-      async baixar() { throw new Error("Download de documento não esperado neste teste."); },
+      async baixar() {
+        solicitacaoAttachmentDownloadCalls += 1;
+        return {
+          file: Buffer.from("%PDF-1.7\nsynthetic"),
+          filename: "laudo.pdf",
+          contentType: "application/pdf" as const,
+        };
+      },
       async remover() { throw new Error("Remoção de documento não esperada neste teste."); },
     },
     designacoes,
@@ -1037,6 +1064,76 @@ test("PATCH /solicitacoes/:id/status valida acesso e destino", async () => {
   assert.equal(statusUpdateRequestedTo, "EM_ANALISE");
 });
 
+test("PATCH /solicitacoes/:id/classificacao exige coordenação e valida o conteúdo", async () => {
+  const path =
+    "/api/v1/solicitacoes/sol_11111111-1111-4111-8111-111111111111/classificacao";
+  const payload = {
+    deficiencia: "Transtorno do espectro autista - nível 1",
+    categoria_deficiencia: "AUTISMO",
+  };
+  const forbidden = await fetch(`${baseUrl}${path}`, {
+    method: "PATCH",
+    headers: {
+      Authorization: "Bearer aluno-token",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+  assert.equal(forbidden.status, 403);
+  assert.equal(solicitacaoClassificationCalls, 0);
+
+  const invalid = await fetch(`${baseUrl}${path}`, {
+    method: "PATCH",
+    headers: {
+      Authorization: "Bearer coordenador-token",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      deficiencia: "Deficiência registrada",
+      categoria_deficiencia: "OUTRA",
+    }),
+  });
+  assert.equal(invalid.status, 400);
+  assert.equal(solicitacaoClassificationCalls, 0);
+
+  const response = await fetch(`${baseUrl}${path}`, {
+    method: "PATCH",
+    headers: {
+      Authorization: "Bearer coordenador-token",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    id: "sol_11111111-1111-4111-8111-111111111111",
+    deficiencia: payload.deficiencia,
+    categoria_deficiencia: payload.categoria_deficiencia,
+  });
+  assert.equal(solicitacaoClassificationCalls, 1);
+  assert.equal(
+    solicitacaoClassificationId,
+    "sol_11111111-1111-4111-8111-111111111111",
+  );
+  assert.equal(solicitacaoClassificationActorId, coordenadorId);
+});
+
+test("coordenação consegue abrir o PDF anexado à solicitação", async () => {
+  const path =
+    `/api/v1/solicitacoes/sol_11111111-1111-4111-8111-111111111111/anexos/${anexoId}`;
+  const response = await fetch(`${baseUrl}${path}`, {
+    headers: { Authorization: "Bearer coordenador-token" },
+  });
+
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "application/pdf");
+  assert.match(
+    response.headers.get("content-disposition") ?? "",
+    /^inline;.*laudo\.pdf/,
+  );
+  assert.equal(solicitacaoAttachmentDownloadCalls, 1);
+});
+
 test("POST /designacoes exige coordenação e deriva a autoria da sessão", async () => {
   const path = "/api/v1/designacoes";
   const payload = {
@@ -1186,8 +1283,14 @@ test("GET /formularios/:id protege o acesso e não expõe metadados internos", a
   assert.equal(deniedList.status, 403);
   assert.equal(formularioListCalls, 0);
 
-  const list = await fetch(`${baseUrl}/api/v1/formularios`, {
+  const assistantList = await fetch(`${baseUrl}/api/v1/formularios`, {
     headers: { Authorization: "Bearer assistente-token" },
+  });
+  assert.equal(assistantList.status, 403);
+  assert.equal(formularioListCalls, 0);
+
+  const list = await fetch(`${baseUrl}/api/v1/formularios`, {
+    headers: { Authorization: "Bearer coordenador-token" },
   });
   assert.equal(list.status, 200);
   assert.deepEqual(await list.json(), [
@@ -1211,8 +1314,14 @@ test("GET /formularios/:id protege o acesso e não expõe metadados internos", a
   assert.equal(forbidden.status, 403);
   assert.equal(formularioReadCalls, 0);
 
-  const response = await fetch(`${baseUrl}${path}`, {
+  const assistantResponse = await fetch(`${baseUrl}${path}`, {
     headers: { Authorization: "Bearer assistente-token" },
+  });
+  assert.equal(assistantResponse.status, 403);
+  assert.equal(formularioReadCalls, 0);
+
+  const response = await fetch(`${baseUrl}${path}`, {
+    headers: { Authorization: "Bearer coordenador-token" },
   });
   const body = await response.json();
 
@@ -1225,7 +1334,7 @@ test("GET /formularios/:id protege o acesso e não expõe metadados internos", a
   });
   assert.equal("assistente_autor_id" in body, false);
   assert.equal("storage_path" in body, false);
-  assert.equal(formularioReadActorId, assistenteId);
+  assert.equal(formularioReadActorId, coordenadorId);
 
   const sectionsPath = `${path}/secoes`;
   const sectionsDenied = await fetch(`${baseUrl}${sectionsPath}`, {
@@ -1234,8 +1343,14 @@ test("GET /formularios/:id protege o acesso e não expõe metadados internos", a
   assert.equal(sectionsDenied.status, 403);
   assert.equal(formularioSectionsCalls, 0);
 
-  const sections = await fetch(`${baseUrl}${sectionsPath}`, {
+  const assistantSections = await fetch(`${baseUrl}${sectionsPath}`, {
     headers: { Authorization: "Bearer assistente-token" },
+  });
+  assert.equal(assistantSections.status, 403);
+  assert.equal(formularioSectionsCalls, 0);
+
+  const sections = await fetch(`${baseUrl}${sectionsPath}`, {
+    headers: { Authorization: "Bearer coordenador-token" },
   });
   assert.equal(sections.status, 200);
   assert.deepEqual(await sections.json(), [
@@ -1247,10 +1362,10 @@ test("GET /formularios/:id protege o acesso e não expõe metadados internos", a
   ]);
   assert.equal(formularioSectionsCalls, 1);
   assert.equal(formularioSectionsRequestedId, formularioId);
-  assert.equal(formularioSectionsActorId, assistenteId);
+  assert.equal(formularioSectionsActorId, coordenadorId);
 });
 
-test("assinaturas derivam identidade da sessão e removem a aprovação separada", async () => {
+test("assinatura da coordenação deriva a identidade da sessão e defere a solicitação", async () => {
   const signaturePath = `/api/v1/formularios/${formularioId}/assinaturas`;
   const forbiddenSignature = await fetch(`${baseUrl}${signaturePath}`, {
     method: "POST",
@@ -1266,7 +1381,7 @@ test("assinaturas derivam identidade da sessão e removem a aprovação separada
     },
     body: JSON.stringify({ usuario_id: alunoId, papel: "COORDENADOR" }),
   });
-  assert.equal(forgedSignature.status, 400);
+  assert.equal(forgedSignature.status, 403);
 
   const signature = await fetch(`${baseUrl}${signaturePath}`, {
     method: "POST",
@@ -1283,7 +1398,7 @@ test("assinaturas derivam identidade da sessão e removem a aprovação separada
     method: "POST",
     headers: { Authorization: "Bearer assistente-token" },
   });
-  assert.equal(assistantSignature.status, 201);
+  assert.equal(assistantSignature.status, 403);
 
   const obsoleteApproval = await fetch(
     `${baseUrl}/api/v1/formularios/${formularioId}/aprovacao`,
@@ -1304,9 +1419,16 @@ test("upload e download de anexo impõem perfil, limite e cabeçalhos privados",
   assert.equal(deniedUpload.status, 403);
   assert.equal(anexoUploadCalls, 0);
 
-  const missingFile = await fetch(`${baseUrl}${uploadPath}`, {
+  const assistantUpload = await fetch(`${baseUrl}${uploadPath}`, {
     method: "POST",
     headers: { Authorization: "Bearer assistente-token" },
+  });
+  assert.equal(assistantUpload.status, 403);
+  assert.equal(anexoUploadCalls, 0);
+
+  const missingFile = await fetch(`${baseUrl}${uploadPath}`, {
+    method: "POST",
+    headers: { Authorization: "Bearer coordenador-token" },
     body: new FormData(),
   });
   assert.equal(missingFile.status, 400);
@@ -1315,7 +1437,7 @@ test("upload e download de anexo impõem perfil, limite e cabeçalhos privados",
   invalidMultipart.append("nome", "arquivo");
   const invalid = await fetch(`${baseUrl}${uploadPath}`, {
     method: "POST",
-    headers: { Authorization: "Bearer assistente-token" },
+    headers: { Authorization: "Bearer coordenador-token" },
     body: invalidMultipart,
   });
   assert.equal(invalid.status, 400);
@@ -1330,7 +1452,7 @@ test("upload e download de anexo impõem perfil, limite e cabeçalhos privados",
   );
   const tooLarge = await fetch(`${baseUrl}${uploadPath}`, {
     method: "POST",
-    headers: { Authorization: "Bearer assistente-token" },
+    headers: { Authorization: "Bearer coordenador-token" },
     body: oversized,
   });
   assert.equal(tooLarge.status, 413);
@@ -1346,7 +1468,7 @@ test("upload e download de anexo impõem perfil, limite e cabeçalhos privados",
   );
   const uploaded = await fetch(`${baseUrl}${uploadPath}`, {
     method: "POST",
-    headers: { Authorization: "Bearer assistente-token" },
+    headers: { Authorization: "Bearer coordenador-token" },
     body: uploadForm,
   });
   assert.equal(uploaded.status, 201);
@@ -1358,7 +1480,7 @@ test("upload e download de anexo impõem perfil, limite e cabeçalhos privados",
     enviado_em: "2026-11-23T12:50:00.000Z",
   });
   assert.equal(anexoUploadCalls, 1);
-  assert.equal(anexoUploadActorId, assistenteId);
+  assert.equal(anexoUploadActorId, coordenadorId);
 
   const downloadPath = `${uploadPath}/${anexoId}`;
   const deniedDownload = await fetch(`${baseUrl}${downloadPath}`, {
@@ -1367,8 +1489,14 @@ test("upload e download de anexo impõem perfil, limite e cabeçalhos privados",
   assert.equal(deniedDownload.status, 403);
   assert.equal(anexoDownloadCalls, 0);
 
-  const downloaded = await fetch(`${baseUrl}${downloadPath}`, {
+  const assistantDownload = await fetch(`${baseUrl}${downloadPath}`, {
     headers: { Authorization: "Bearer assistente-token" },
+  });
+  assert.equal(assistantDownload.status, 403);
+  assert.equal(anexoDownloadCalls, 0);
+
+  const downloaded = await fetch(`${baseUrl}${downloadPath}`, {
+    headers: { Authorization: "Bearer coordenador-token" },
   });
   assert.equal(downloaded.status, 200);
   assert.equal(downloaded.headers.get("content-type"), "application/pdf");
@@ -1380,26 +1508,26 @@ test("upload e download de anexo impõem perfil, limite e cabeçalhos privados",
     Buffer.from("%PDF-1.7\nsynthetic"),
   );
   assert.equal(anexoDownloadCalls, 1);
-  assert.equal(anexoDownloadActorId, assistenteId);
+  assert.equal(anexoDownloadActorId, coordenadorId);
 });
 
 test("PUT /formularios/:id/secoes/:secao valida o corpo e usa o ator autenticado", async () => {
   const path = `/api/v1/formularios/${formularioId}/secoes/socializacao`;
-  const forbidden = await fetch(`${baseUrl}${path}`, {
+  const assistantForbidden = await fetch(`${baseUrl}${path}`, {
     method: "PUT",
     headers: {
-      Authorization: "Bearer coordenador-token",
+      Authorization: "Bearer assistente-token",
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ conteudo: { nota: 3, comentario: "" } }),
   });
-  assert.equal(forbidden.status, 403);
+  assert.equal(assistantForbidden.status, 403);
   assert.equal(formularioSaveCalls, 0);
 
   const invalid = await fetch(`${baseUrl}${path}`, {
     method: "PUT",
     headers: {
-      Authorization: "Bearer assistente-token",
+      Authorization: "Bearer coordenador-token",
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
@@ -1413,7 +1541,7 @@ test("PUT /formularios/:id/secoes/:secao valida o corpo e usa o ator autenticado
   const response = await fetch(`${baseUrl}${path}`, {
     method: "PUT",
     headers: {
-      Authorization: "Bearer assistente-token",
+      Authorization: "Bearer coordenador-token",
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ conteudo: { nota: 3, comentario: "" } }),
@@ -1423,7 +1551,7 @@ test("PUT /formularios/:id/secoes/:secao valida o corpo e usa o ator autenticado
   assert.equal(response.status, 200);
   assert.equal(body.nome, "socializacao");
   assert.deepEqual(body.conteudo, { nota: 3, comentario: "" });
-  assert.equal(formularioSaveActorId, assistenteId);
+  assert.equal(formularioSaveActorId, coordenadorId);
   assert.equal(formularioSaveSection, "socializacao");
   assert.equal(formularioSaveCalls, 1);
 });
