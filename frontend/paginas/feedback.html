@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+ <head>
+  <meta charset="utf-8">
+  <meta content="width=device-width,initial-scale=1" name="viewport">
+  <title>
+   Feedback | PAEE
+  </title>
+  <link href="../css/style.css" rel="stylesheet">
+  <link href="../css/telas.css" rel="stylesheet">
+ </head>
+ <body class="portal">
+  <div class="layout">
+   <aside class="sidebar">
+    <div class="brand">
+     <span class="brand-mark" aria-hidden="true">PAEE</span>
+     <div>
+      <strong>
+       Sistema PAEE
+      </strong>
+      <small>
+       Portal de Atendimento
+      </small>
+     </div>
+    </div>
+    <div class="menu-label">
+     MENU PRINCIPAL
+    </div>
+    <nav class="side-links" aria-label="Navegação principal">
+     <a class="" href="tela_inicial.html">
+      <span class="symbol">
+       ⌂
+      </span>
+      In&iacute;cio
+     </a>
+     <a class="active" href="feedback.html" aria-current="page">
+      <span class="symbol">
+       &star;
+      </span>
+      Feedback
+     </a>
+     <a class="" href="criar_relatorio.html">
+      <span class="symbol">
+       ▤
+      </span>
+      Relat&oacute;rios
+     </a>
+     <a class="" href="lista_chamados.html">
+      <span class="symbol">
+       ☷
+      </span>
+      Chamados
+     </a>
+     <a class="" href="dashboard.html">
+      <span class="symbol">
+       ▥
+      </span>
+      Dashboard
+     </a>
+     <a href="historico.html"><span class="symbol">◷</span>Histórico</a>
+     <a href="designacao_assistente.html"><span class="symbol">♙</span>Designações</a>
+     <a href="assinaturas.html"><span class="symbol">✓</span>Assinaturas</a>
+    </nav>
+    <div class="sidebar-footer">
+     Fatec Indaiatuba
+     <br>
+     Portal PAEE
+    </div>
+   </aside>
+   <main class="content">
+    <div class="top">
+     <div>
+      <h1>
+       Feedback
+      </h1>
+     <p data-role-only="ALUNO">Sua opini&atilde;o ajuda a aprimorar o sistema e tamb&eacute;m a reconhecer o que j&aacute; funciona bem.</p>
+     <p data-role-only="COORDENADOR">Consulte os feedbacks enviados pelos alunos.</p>
+     </div>
+     <div class="date" id="date">
+     </div>
+    </div>
+    <div class="cols">
+     <section class="panel" data-role-only="ALUNO">
+      <h3>
+       Envie sua avalia&ccedil;&atilde;o
+      </h3>
+      <p class="muted">
+       Compartilhe sua experi&ecirc;ncia com o sistema.
+      </p>
+      <form id="feedbackForm">
+       <div class="form-grid">
+        <div class="field full">
+         <label for="assunto">
+          Assunto
+         </label>
+         <select id="assunto" required>
+          <option value>
+           Selecione
+          </option>
+           <option value="Atendimento">
+           Atendimento
+          </option>
+           <option value="Usabilidade do sistema">
+           Usabilidade do sistema
+          </option>
+           <option value="Sugestão">
+           Sugest&atilde;o
+          </option>
+           <option value="Outro">
+           Outro
+          </option>
+         </select>
+        </div>
+        <div class="field full">
+         <label for="avaliacao">
+          Avalia&ccedil;&atilde;o
+         </label>
+         <select id="avaliacao" required>
+          <option value>
+           Selecione uma nota
+          </option>
+           <option value="1">
+           1 - Muito ruim
+          </option>
+           <option value="2">
+           2 - Ruim
+          </option>
+           <option value="3">
+           3 - Regular
+          </option>
+           <option value="4">
+           4 - Bom
+          </option>
+           <option value="5">
+           5 - Excelente
+          </option>
+         </select>
+        </div>
+        <div class="field full">
+         <label for="comentario">
+          Coment&aacute;rio
+         </label>
+         <textarea id="comentario" placeholder="Conte o que funcionou bem ou o que poderia melhorar..." required></textarea>
+        </div>
+       </div>
+       <p>
+        <button class="btn" type="submit">
+         Enviar feedback
+        </button>
+       </p>
+       <div class="message" role="status">
+       </div>
+      </form>
+     </section>
+     <section class="panel" data-role-only="COORDENADOR">
+      <h3>Feedbacks recebidos</h3>
+      <p class="muted">Consulte as avaliações enviadas pelos alunos.</p>
+      <div id="feedbacksResultado" aria-live="polite">Carregando feedbacks...</div>
+     </section>
+     <section class="panel" data-role-only="ALUNO">
+      <h3>
+       O que voc&ecirc; pode compartilhar
+      </h3>
+      <p class="muted">
+       Vale contar tanto algo que pode melhorar quanto uma experi&ecirc;ncia positiva.
+      </p>
+      <div class="item">
+       &checkmark; Conte sobre uma experi&ecirc;ncia boa que teve com o sistema ou atendimento
+      </div>
+      <div class="item">
+       &checkmark; Destaque uma funcionalidade ou atitude da equipe que ajudou voc&ecirc;
+      </div>
+      <div class="item">
+       &checkmark; Sugira melhorias para tornar sua experi&ecirc;ncia ainda melhor
+      </div>
+      <div class="note note--spaced">
+       Os dados enviados são registrados pelo sistema.
+      </div>
+     </section>
+    </div>
+   </main>
+  </div>
+  <script type="module" src="../js/telas.ts">
+  </script>
+ </body>
+</html>

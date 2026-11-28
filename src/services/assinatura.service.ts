@@ -1,0 +1,33 @@
+import { ApiError } from "../errors/ApiError.js";
+import type {
+  AssinaturaFormulario,
+  PapelAssinante,
+} from "../models/Assinatura.js";
+import type { AssinaturaRepository } from "../repositories/assinatura.repository.js";
+
+export interface AssinaturaAtor {
+  id: string;
+  perfil: PapelAssinante;
+}
+
+export interface AssinaturaServicePort {
+  assinar(
+    formularioId: string,
+    actor: AssinaturaAtor,
+  ): Promise<AssinaturaFormulario>;
+}
+
+export class AssinaturaService implements AssinaturaServicePort {
+  constructor(private readonly repository: AssinaturaRepository) {}
+
+  assinar(
+    formularioId: string,
+    actor: AssinaturaAtor,
+  ): Promise<AssinaturaFormulario> {
+    if (actor.perfil !== "COORDENADOR") {
+      throw new ApiError(403, "PERMISSAO_NEGADA", "Acesso não permitido.");
+    }
+
+    return this.repository.assinar(formularioId, actor);
+  }
+}

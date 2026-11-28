@@ -1,0 +1,68 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ==========================================================
+   Fatec - Indaiatuba | Acesso ao Portal
+   Estilos customizados (fora do Tailwind)
+   ========================================================== */
+
+body {
+  font-family: 'Inter', sans-serif;
+}
+
+.hero-overlay {
+  background: linear-gradient(
+    135deg,
+    rgba(178, 0, 0, 0.85) 0%,
+    rgba(30, 36, 43, 0.88) 50%,
+    rgba(15, 20, 26, 0.95) 100%
+  );
+}
+
+.input-border-subtle {
+  border: 1px solid #B20000;
+}
+
+.input-border-subtle:hover {
+  border-color: #8A0000;
+}
+
+.input-focus-ring:focus {
+  border-color: #B20000;
+  box-shadow: 0 0 0 3px rgba(178, 0, 0, 0.15);
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible {
+  outline: 3px solid #1b5e9b;
+  outline-offset: 3px;
+}
+
+.input-focus-ring:focus-visible {
+  border-color: #1b5e9b;
+  box-shadow: 0 0 0 3px rgba(27, 94, 155, 0.2);
+}
+
+@media (max-width: 640px) {
+  input,
+  button {
+    min-height: 44px;
+  }
+
+  input.input-focus-ring {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

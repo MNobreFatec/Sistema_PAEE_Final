@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+ <head>
+  <meta charset="utf-8">
+  <meta content="width=device-width,initial-scale=1" name="viewport">
+  <title>
+   Designação de assistente | PAEE
+  </title>
+  <link href="../css/style.css" rel="stylesheet">
+  <link href="../css/telas.css" rel="stylesheet">
+ </head>
+ <body class="portal">
+  <div class="layout">
+   <aside class="sidebar">
+    <div class="brand">
+     <span class="brand-mark" aria-hidden="true">PAEE</span>
+     <div>
+      <strong>
+       Sistema PAEE
+      </strong>
+      <small>
+       Portal de Atendimento
+      </small>
+     </div>
+    </div>
+    <div class="menu-label">
+     MENU PRINCIPAL
+    </div>
+    <nav class="side-links" aria-label="Navegação principal">
+     <a class="" href="tela_inicial.html">
+      <span class="symbol">
+       ⌂
+      </span>
+      In&iacute;cio
+     </a>
+     <a class="" href="feedback.html">
+      <span class="symbol">
+       &star;
+      </span>
+      Feedback
+     </a>
+     <a class="" href="criar_relatorio.html">
+      <span class="symbol">
+       ▤
+      </span>
+      Relat&oacute;rios
+     </a>
+     <a href="lista_chamados.html">
+      <span class="symbol">
+       ☷
+      </span>
+      Chamados
+     </a>
+     <a class="" href="dashboard.html">
+      <span class="symbol">
+       ▥
+      </span>
+      Dashboard
+     </a>
+     <a href="historico.html"><span class="symbol">◷</span>Histórico</a>
+     <a class="active" href="designacao_assistente.html" aria-current="page"><span class="symbol">♙</span>Designações</a>
+     <a href="assinaturas.html"><span class="symbol">✓</span>Assinaturas</a>
+    </nav>
+    <div class="sidebar-footer">
+     Fatec Indaiatuba
+     <br>
+     Portal PAEE
+    </div>
+   </aside>
+   <main class="content">
+    <div class="top">
+     <div>
+      <h1>
+       Designação de assistente
+      </h1>
+      <p>
+       Vincule um aluno a um assistente e consulte as designações existentes.
+      </p>
+     </div>
+     <div class="date" id="date">
+     </div>
+    </div>
+    <section class="panel">
+     <h3>Nova designação</h3>
+     <form id="designacaoForm">
+      <div class="form-grid">
+       <div class="field">
+        <label for="alunoDesignacao">Aluno</label>
+        <select id="alunoDesignacao" required>
+         <option value="">Carregando alunos...</option>
+        </select>
+       </div>
+       <div class="field">
+        <label for="assistenteDesignacao">Assistente</label>
+        <select id="assistenteDesignacao" required>
+         <option value="">Carregando assistentes...</option>
+        </select>
+       </div>
+       <div class="field">
+        <label for="inicio">Data inicial</label>
+        <input id="inicio" name="data_inicio" type="date" required>
+       </div>
+       <div class="field">
+        <label for="fim">Data final (opcional)</label>
+        <input id="fim" name="data_fim" type="date">
+       </div>
+       <div class="field full">
+        <button type="submit">Salvar designação</button>
+        <p class="message" role="status"></p>
+       </div>
+      </div>
+     </form>
+     <div id="designacoesResultado" aria-live="polite">Carregando designações...</div>
+    </section>
+   </main>
+  </div>
+  <script type="module" src="../js/telas.ts">
+  </script>
+ </body>
+</html>

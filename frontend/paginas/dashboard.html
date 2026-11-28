@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+ <head>
+  <meta charset="utf-8">
+  <meta content="width=device-width,initial-scale=1" name="viewport">
+  <title>
+   Dashboard | PAEE
+  </title>
+  <link href="../css/style.css" rel="stylesheet">
+  <link href="../css/telas.css" rel="stylesheet">
+ </head>
+ <body class="portal">
+  <div class="layout">
+   <aside class="sidebar">
+    <div class="brand">
+     <span class="brand-mark" aria-hidden="true">PAEE</span>
+     <div>
+      <strong>
+       Sistema PAEE
+      </strong>
+      <small>
+       Portal de Atendimento
+      </small>
+     </div>
+    </div>
+    <div class="menu-label">
+     MENU PRINCIPAL
+    </div>
+    <nav class="side-links" aria-label="Navegação principal">
+     <a class="" href="tela_inicial.html">
+      <span class="symbol">
+       ⌂
+      </span>
+      In&iacute;cio
+     </a>
+     <a class="" href="feedback.html">
+      <span class="symbol">
+       &star;
+      </span>
+      Feedback
+     </a>
+     <a class="" href="criar_relatorio.html">
+      <span class="symbol">
+       ▤
+      </span>
+      Relat&oacute;rios
+     </a>
+     <a class="" href="lista_chamados.html">
+      <span class="symbol">
+       ☷
+      </span>
+      Chamados
+     </a>
+     <a class="active" href="dashboard.html" aria-current="page">
+      <span class="symbol">
+       ▥
+      </span>
+      Dashboard
+     </a>
+     <a href="estatisticas_aluno.html">Estatísticas dos alunos</a>
+    </nav>
+    <div class="sidebar-footer">
+     Fatec Indaiatuba
+     <br>
+     Portal PAEE
+    </div>
+   </aside>
+   <main class="content">
+    <div class="top">
+     <div>
+      <h1>
+       Dashboard
+      </h1>
+      <p>
+       Vis&atilde;o geral dos indicadores e desempenho dos atendimentos.
+      </p>
+     </div>
+     <div class="date" id="date">
+     </div>
+    </div>
+    <section class="cards">
+     <div class="metric">
+      <div>
+       <small>
+        Total de chamados
+       </small>
+       <strong>—</strong>
+      </div>
+      <span class="iconbox">
+       ☷
+      </span>
+     </div>
+     <div class="metric">
+      <div>
+       <small>
+        Chamados abertos
+       </small>
+       <strong>—</strong>
+      </div>
+      <span class="iconbox">
+       !
+      </span>
+     </div>
+     <div class="metric">
+      <div>
+       <small>
+        Em andamento
+       </small>
+       <strong>—</strong>
+      </div>
+      <span class="iconbox">
+       ◷
+      </span>
+     </div>
+     <div class="metric">
+      <div>
+       <small>
+        Conclu&iacute;dos
+       </small>
+       <strong>—</strong>
+      </div>
+      <span class="iconbox">
+       &checkmark;
+      </span>
+     </div>
+    </section>
+    <div class="cols">
+     <section class="panel">
+      <h3>
+       Chamados por m&ecirc;s
+      </h3>
+      <p class="muted">
+       Volume de solicitações cadastradas no ambiente atual.
+      </p>
+      <div class="chart" id="chamadosPorMes" role="group" aria-label="Solicitações registradas nos últimos seis meses" aria-live="polite">Carregando solicitações...</div>
+     </section>
+     <section class="panel">
+      <h3>
+       Situa&ccedil;&atilde;o dos chamados
+      </h3>
+      <p class="muted">
+       Distribui&ccedil;&atilde;o por status.
+      </p>
+      <div id="statusResumo" class="status-summary" aria-live="polite">Carregando solicitações...</div>
+      <div class="note">
+       Carregando dados persistidos pela API.
+      </div>
+     </section>
+    </div>
+    <section class="panel panel--spaced">
+     <h3>
+      Estat&iacute;sticas de relat&oacute;rios
+     </h3>
+     <p class="muted">
+      M&eacute;dias calculadas e fornecidas pela API.
+     </p>
+     <div class="chart" id="estatisticasRelatoriosDashboard" role="group" aria-label="Estatísticas de relatórios por mês" aria-live="polite">Carregando estatísticas de relatórios...</div>
+    </section>
+    <section class="panel panel--spaced" data-role-only="COORDENADOR">
+     <h3>Pesquisar aluno</h3>
+     <p class="muted">Pesquise por nome ou matrícula e abra as estatísticas individuais.</p>
+     <form id="pesquisaAlunoDashboard" class="toolbar">
+      <input id="buscaAlunoDashboard" type="search" placeholder="Nome ou matrícula" aria-label="Pesquisar aluno por nome ou matrícula">
+      <button class="btn" type="submit">Abrir estatísticas</button>
+     </form>
+     <p id="pesquisaAlunoMensagem" class="message" role="status" aria-live="polite"></p>
+    </section>
+    <section class="panel panel--spaced">
+     <h3>
+      Atalhos de gerenciamento
+     </h3>
+     <p class="muted">
+      Acesse as principais &aacute;reas do portal.
+     </p>
+     <div class="actions">
+      <a class="btn" href="lista_chamados.html">
+       Ver chamados
+      </a>
+      <a class="btn secondary" href="criar_relatorio.html">
+       Relat&oacute;rios
+      </a>
+     </div>
+    </section>
+   </main>
+  </div>
+  <script type="module" src="../js/telas.ts">
+  </script>
+  <script type="module" src="../js/dashboard.ts">
+  </script>
+ </body>
+</html>
