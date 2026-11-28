@@ -529,10 +529,24 @@ test("adaptador de Storage usa autenticação de servidor e rejeita caminhos inv
     `https://example.supabase.co/storage/v1/object/${storageBucket}/${formularioId.slice(4)}/new-object.pdf`,
   );
 
+  const nestedObjectPath = "solicitacoes/request-id/file-id.pdf";
+  await storage.put(nestedObjectPath, pdf, {
+    contentType: "application/pdf",
+  });
+  assert.equal(
+    requests[1]?.url,
+    `https://example.supabase.co/storage/v1/object/${storageBucket}/${nestedObjectPath}`,
+  );
+
   await assert.rejects(storage.get("../outside.pdf"), (error: unknown) =>
     error instanceof ApiError && error.code === "CAMINHO_STORAGE_INVALIDO",
   );
-  assert.equal(requests.length, 1);
+  await assert.rejects(
+    storage.get("solicitacoes/../outside.pdf"),
+    (error: unknown) =>
+      error instanceof ApiError && error.code === "CAMINHO_STORAGE_INVALIDO",
+  );
+  assert.equal(requests.length, 2);
 });
 
 test("adaptador de Storage não expõe erros remotos, credenciais ou caminhos", async () => {
