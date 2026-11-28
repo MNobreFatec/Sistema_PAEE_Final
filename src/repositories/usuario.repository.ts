@@ -44,6 +44,7 @@ interface UsuarioAdminRow extends QueryResultRow {
   matricula: string | null;
   curso: string | null;
   periodo: string | null;
+  deficiencia: string | null;
   categoria_deficiencia: string | null;
 }
 
@@ -65,6 +66,7 @@ interface PerfilAlunoRow extends QueryResultRow {
   matricula: string | null;
   curso: string | null;
   periodo: string | null;
+  deficiencia: string | null;
   categoria_deficiencia: string | null;
 }
 
@@ -135,6 +137,9 @@ function mapUsuarioAdministrativo(
   if (row.periodo !== null) {
     user.periodo = row.periodo;
   }
+  if (row.deficiencia !== null) {
+    user.deficiencia = row.deficiencia;
+  }
   if (row.categoria_deficiencia !== null) {
     user.categoria_deficiencia = row.categoria_deficiencia;
   }
@@ -157,6 +162,7 @@ async function findAdminByUuid(
        a.matricula,
        a.curso,
        a.periodo,
+       a.deficiencia,
        c.codigo AS categoria_deficiencia
      FROM public.usuarios AS u
      JOIN public.tipos_usuario AS tu
@@ -405,6 +411,7 @@ export class UsuarioRepository {
          a.matricula,
          a.curso,
          a.periodo,
+         a.deficiencia,
          c.codigo AS categoria_deficiencia
        FROM public.usuarios AS u
        JOIN public.tipos_usuario AS tu
@@ -421,8 +428,7 @@ export class UsuarioRepository {
     if (
       !row ||
       parsePerfil(row.perfil) !== "ALUNO" ||
-      row.matricula === null ||
-      row.categoria_deficiencia === null
+      row.matricula === null
     ) {
       return null;
     }
@@ -434,6 +440,7 @@ export class UsuarioRepository {
         nome: row.nome,
         curso: row.curso,
         periodo: row.periodo,
+        deficiencia: row.deficiencia,
         categoria_deficiencia: row.categoria_deficiencia,
       },
     };
@@ -451,6 +458,7 @@ export class UsuarioRepository {
          a.matricula,
          a.curso,
          a.periodo,
+         a.deficiencia,
          c.codigo AS categoria_deficiencia
        FROM public.usuarios AS u
        JOIN public.tipos_usuario AS tu
@@ -526,24 +534,17 @@ export class UsuarioRepository {
                curso,
                periodo
              )
-             SELECT $1, $2, categoria.id_categoria, $4, $5
-             FROM public.categorias_deficiencia AS categoria
-             WHERE categoria.codigo = $3
+             VALUES ($1, $2, NULL, $3, $4)
              RETURNING id_aluno::text AS id`,
             [
               insertedUser.id,
               input.matricula,
-              input.categoria_deficiencia,
               input.curso ?? null,
               input.periodo ?? null,
             ],
           );
           if (!student.rows[0]) {
-            throw new ApiError(
-              500,
-              "CONFIGURACAO_INVALIDA",
-              "A categoria de aluno solicitada não está configurada.",
-            );
+            throw new Error("Não foi possível criar o perfil de aluno.");
           }
         }
 
@@ -601,7 +602,6 @@ export class UsuarioRepository {
         const nextProfile = input.perfil ?? currentProfile;
         const hasStudentFields =
           input.matricula !== undefined ||
-          input.categoria_deficiencia !== undefined ||
           input.curso !== undefined ||
           input.periodo !== undefined;
 
@@ -635,14 +635,11 @@ export class UsuarioRepository {
           }
         }
         if (currentProfile !== "ALUNO" && nextProfile === "ALUNO") {
-          if (
-            input.matricula === undefined ||
-            input.categoria_deficiencia === undefined
-          ) {
+          if (input.matricula === undefined) {
             throw new ApiError(
               400,
               "DADOS_DE_ALUNO_OBRIGATORIOS",
-              "Informe matrícula e categoria para alterar o perfil para ALUNO.",
+              "Informe a matrícula para alterar o perfil para ALUNO.",
             );
           }
         }
@@ -945,14 +942,11 @@ export class UsuarioRepository {
     userId: string,
     input: UsuarioEdicao,
   ): Promise<void> {
-    if (
-      input.matricula === undefined ||
-      input.categoria_deficiencia === undefined
-    ) {
+    if (input.matricula === undefined) {
       throw new ApiError(
         400,
         "DADOS_DE_ALUNO_OBRIGATORIOS",
-        "Informe matrícula e categoria para criar o perfil de aluno.",
+        "Informe a matrícula para criar o perfil de aluno.",
       );
     }
 
@@ -964,24 +958,17 @@ export class UsuarioRepository {
          curso,
          periodo
        )
-       SELECT $1, $2, categoria.id_categoria, $4, $5
-       FROM public.categorias_deficiencia AS categoria
-       WHERE categoria.codigo = $3
+       VALUES ($1, $2, NULL, $3, $4)
        RETURNING id_aluno::text AS id`,
       [
         userId,
         input.matricula,
-        input.categoria_deficiencia,
         input.curso ?? null,
         input.periodo ?? null,
       ],
     );
     if (!result.rows[0]) {
-      throw new ApiError(
-        500,
-        "CONFIGURACAO_INVALIDA",
-        "A categoria de aluno solicitada não está configurada.",
-      );
+      throw new Error("Não foi possível criar o perfil de aluno.");
     }
   }
 
@@ -1006,16 +993,6 @@ export class UsuarioRepository {
     if (input.periodo !== undefined) {
       addAssignment("periodo", input.periodo);
     }
-    if (input.categoria_deficiencia !== undefined) {
-      values.push(input.categoria_deficiencia);
-      assignments.push(
-        `id_categoria = (
-           SELECT id_categoria FROM public.categorias_deficiencia
-           WHERE codigo = $${values.length}
-         )`,
-      );
-    }
-
     if (assignments.length === 0) {
       return;
     }

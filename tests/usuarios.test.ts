@@ -134,6 +134,18 @@ test("atualização de usuário aceita campos aprovados e rejeita payload vazio 
     atualizarUsuarioSchema.safeParse({ senha_hash: "hash" }).success,
     false,
   );
+  assert.equal(
+    atualizarUsuarioSchema.safeParse({
+      categoria_deficiencia: "AUTISMO",
+    }).success,
+    false,
+  );
+  assert.equal(
+    atualizarUsuarioSchema.safeParse({
+      deficiencia: "Descrição livre",
+    }).success,
+    false,
+  );
 });
 
 test("serviço verifica a senha temporária e salva somente o novo hash", async () => {
@@ -212,14 +224,13 @@ test("serviço verifica a senha temporária e salva somente o novo hash", async 
   assert.equal(await bcrypt.compare(currentPassword, savedNewHash), false);
 });
 
-test("criação de usuário exige dados específicos de aluno e rejeita campos extras", () => {
+test("criação de usuário exige dados específicos de aluno e não permite classificá-lo", () => {
   const aluno = criarUsuarioSchema.safeParse({
     nome: " Aluno de teste ",
     email: " ALUNO@EXEMPLO.EDU.BR ",
     senha: "senha-com-12-caracteres",
     perfil: "ALUNO",
     matricula: " MAT-123 ",
-    categoria_deficiencia: "CEGO",
   });
 
   assert.equal(aluno.success, true);
@@ -233,15 +244,7 @@ test("criação de usuário exige dados específicos de aluno e rejeita campos e
       email: "aluno@exemplo.edu.br",
       senha: "senha-com-12-caracteres",
       perfil: "ALUNO",
-    }).success,
-    false,
-  );
-  assert.equal(
-    criarUsuarioSchema.safeParse({
-      nome: "Professor de teste",
-      email: "professor@exemplo.edu.br",
-      senha: "senha-com-12-caracteres",
-      perfil: "PROFESSOR",
+      matricula: "MAT-123",
       categoria_deficiencia: "CEGO",
     }).success,
     false,
@@ -575,7 +578,6 @@ test("serviço de criação persiste hash e nunca encaminha a senha original", a
     perfil: "ALUNO",
     ativo: true,
     matricula: "MAT-123",
-    categoria_deficiencia: "CEGO",
   };
   const store: UsuarioManagementStore = {
     async findAuthRecordByEmail(): Promise<UsuarioAuthRecord | null> {
@@ -618,7 +620,6 @@ test("serviço de criação persiste hash e nunca encaminha a senha original", a
     senha: "senha-sintetica-longa",
     perfil: "ALUNO",
     matricula: "MAT-123",
-    categoria_deficiencia: "CEGO",
   });
 
   const result = await service.createUser(input, {
