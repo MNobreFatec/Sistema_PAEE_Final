@@ -48,14 +48,8 @@ function validationError(error: ZodError): ApiError {
   );
 }
 
-function exigirConsulta(ator: FormularioAtor): void {
-  if (ator.perfil !== "COORDENADOR" && ator.perfil !== "ASSISTENTE") {
-    throw new ApiError(403, "PERMISSAO_NEGADA", "Acesso não permitido.");
-  }
-}
-
-function exigirAssistente(ator: FormularioAtor): void {
-  if (ator.perfil !== "ASSISTENTE") {
+function exigirCoordenacao(ator: FormularioAtor): void {
+  if (ator.perfil !== "COORDENADOR") {
     throw new ApiError(403, "PERMISSAO_NEGADA", "Acesso não permitido.");
   }
 }
@@ -75,7 +69,7 @@ export class FormularioService implements FormularioServicePort {
   ) {}
 
   listar(ator: FormularioAtor): Promise<FormularioListaItem[]> {
-    exigirConsulta(ator);
+    exigirCoordenacao(ator);
     return this.formularios.listForUser(ator.id, ator.perfil);
   }
 
@@ -83,7 +77,7 @@ export class FormularioService implements FormularioServicePort {
     formularioId: string,
     ator: FormularioAtor,
   ): Promise<FormularioDetalhe> {
-    exigirConsulta(ator);
+    exigirCoordenacao(ator);
     const formulario = await this.formularios.findById(
       formularioId,
       ator.id,
@@ -110,7 +104,7 @@ export class FormularioService implements FormularioServicePort {
     conteudo: unknown,
     ator: FormularioAtor,
   ): Promise<SecaoFormulario> {
-    exigirAssistente(ator);
+    exigirCoordenacao(ator);
 
     const context = await this.formularios.findAccessContext(
       formularioId,
@@ -152,13 +146,11 @@ export class FormularioService implements FormularioServicePort {
     formularioId: string,
     ator: FormularioAtor,
   ): Promise<AssinaturaFormulario> {
-    if (ator.perfil !== "COORDENADOR" && ator.perfil !== "ASSISTENTE") {
-      throw new ApiError(403, "PERMISSAO_NEGADA", "Acesso não permitido.");
-    }
+    exigirCoordenacao(ator);
 
     return this.assinaturas.assinar(formularioId, {
       id: ator.id,
-      perfil: ator.perfil,
+      perfil: "COORDENADOR",
     });
   }
 }

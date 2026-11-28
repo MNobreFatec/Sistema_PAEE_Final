@@ -6,6 +6,7 @@ import { ApiError } from "../errors/ApiError.js";
 import type { AuthLocals } from "../middlewares/authenticate.js";
 import {
   alterarStatusSolicitacaoSchema,
+  classificarSolicitacaoSchema,
   criarSolicitacaoSchema,
 } from "../schemas/solicitacao.schema.js";
 import type { SolicitacaoService } from "../services/solicitacao.service.js";
@@ -20,7 +21,12 @@ type SolicitacaoHandler = RequestHandler<
 
 type SolicitacaoControllerService = Pick<
   SolicitacaoService,
-  "criar" | "listar" | "obter" | "listarHistorico" | "alterarStatus"
+  | "criar"
+  | "listar"
+  | "obter"
+  | "listarHistorico"
+  | "alterarStatus"
+  | "classificar"
 >;
 
 function validationError(error: ZodError): ApiError {
@@ -159,5 +165,31 @@ export function createSolicitacaoController(
     }
   };
 
-  return { criar, listar, obter, listarHistorico, alterarStatus };
+  const classificar: SolicitacaoHandler = async (
+    request,
+    response,
+    next,
+  ) => {
+    try {
+      const input = classificarSolicitacaoSchema.safeParse(request.body);
+      if (!input.success) {
+        throw validationError(input.error);
+      }
+
+      const updated = await service.classificar(
+        getParam(request, "id"),
+        input.data,
+        response.locals.authenticatedUser,
+      );
+      response.status(200).json({
+        id: updated.id,
+        deficiencia: updated.deficiencia,
+        categoria_deficiencia: updated.categoriaDeficiencia,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  return { criar, listar, obter, listarHistorico, alterarStatus, classificar };
 }

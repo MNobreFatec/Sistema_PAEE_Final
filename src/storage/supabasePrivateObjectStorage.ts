@@ -17,7 +17,7 @@ const storageUnavailable = () =>
 function encodeObjectPath(objectPath: string): string {
   const segments = objectPath.split("/");
   if (
-    segments.length !== 2 ||
+    segments.length < 2 ||
     segments.some(
       (segment) =>
         segment.length === 0 ||

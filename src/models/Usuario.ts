@@ -34,6 +34,7 @@ export interface UsuarioAdministrativo extends UsuarioPublico {
   matricula?: string;
   curso?: string;
   periodo?: string;
+  deficiencia?: string;
   categoria_deficiencia?: string;
 }
 
@@ -44,7 +45,8 @@ export interface PerfilAluno {
     nome: string;
     curso: string | null;
     periodo: string | null;
-    categoria_deficiencia: string;
+    deficiencia: string | null;
+    categoria_deficiencia: string | null;
   };
 }
 
@@ -61,11 +63,6 @@ export type UsuarioNovo =
   | (UsuarioNovoBase & {
       perfil: "ALUNO";
       matricula: string;
-      categoria_deficiencia:
-        | "CEGO"
-        | "SURDO"
-        | "AUTISMO"
-        | "INTELECTUAL";
       curso?: string;
       periodo?: string;
     })
@@ -81,11 +78,6 @@ export interface UsuarioEdicao {
   curso?: string;
   periodo?: string;
   telefone?: string;
-  categoria_deficiencia?:
-    | "CEGO"
-    | "SURDO"
-    | "AUTISMO"
-    | "INTELECTUAL";
   senhaHash?: string;
 }
 

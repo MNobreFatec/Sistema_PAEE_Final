@@ -19,6 +19,7 @@ import {
 } from "../frontend/js/formularios-api.js";
 import {
   atualizarStatusSolicitacao,
+  classificarSolicitacao,
   criarDesignacao,
   criarSolicitacao,
   listarAlunos,
@@ -167,6 +168,13 @@ test("módulo de solicitações usa rotas versionadas e payloads contratuais", a
     "sol_11111111-1111-4111-8111-111111111111",
     "EM_ANALISE",
   );
+  await classificarSolicitacao(
+    "sol_11111111-1111-4111-8111-111111111111",
+    {
+      deficiencia: "Transtorno do espectro autista - nível 1",
+      categoria_deficiencia: "AUTISMO",
+    },
+  );
   await listarAlunos();
   await listarAlunosDesignados();
   await listarUsuarios();
@@ -186,6 +194,7 @@ test("módulo de solicitações usa rotas versionadas e payloads contratuais", a
       ["/api/v1/solicitacoes", "GET"],
       ["/api/v1/solicitacoes/sol_11111111-1111-4111-8111-111111111111", "GET"],
       ["/api/v1/solicitacoes/sol_11111111-1111-4111-8111-111111111111/status", "PATCH"],
+      ["/api/v1/solicitacoes/sol_11111111-1111-4111-8111-111111111111/classificacao", "PATCH"],
       ["/api/v1/alunos", "GET"],
       ["/api/v1/alunos-designados", "GET"],
       ["/api/v1/usuarios", "GET"],
@@ -200,7 +209,11 @@ test("módulo de solicitações usa rotas versionadas e payloads contratuais", a
   assert.deepEqual(JSON.parse(requests[3]?.body ?? "null"), {
     status: "EM_ANALISE",
   });
-  assert.deepEqual(JSON.parse(requests[8]?.body ?? "null"), {
+  assert.deepEqual(JSON.parse(requests[4]?.body ?? "null"), {
+    deficiencia: "Transtorno do espectro autista - nível 1",
+    categoria_deficiencia: "AUTISMO",
+  });
+  assert.deepEqual(JSON.parse(requests[9]?.body ?? "null"), {
     aluno_id: "alu_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     assistente_id: "usr_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
     data_inicio: "2026-02-01",

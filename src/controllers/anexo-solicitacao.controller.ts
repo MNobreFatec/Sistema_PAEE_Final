@@ -107,7 +107,12 @@ export function createAnexoSolicitacaoController(
         response.locals.authenticatedUser,
       );
       response.attachment(file.filename);
+      const disposition = response.getHeader("Content-Disposition");
+      if (typeof disposition !== "string") {
+        throw new Error("Cabeçalho de download não foi gerado.");
+      }
       response.set({
+        "Content-Disposition": disposition.replace(/^attachment\b/i, "inline"),
         "Content-Type": file.contentType,
         "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",

@@ -63,10 +63,10 @@ Nunca retornar stack trace, SQL, caminho local, credencial, token, hash de senha
 | Alterar status manual | `401` | não | não | transições permitidas | não |
 | Criar/listar designações | `401` | não | não | sim | não |
 | Listar alunos atualmente designados | `401` | não | próprios designados | não | não |
-| Listar/consultar formulário | `401` | não | designação ativa e autoria | gestão | não |
-| Editar seção do formulário | `401` | não | designação ativa e autoria | não | não |
-| Assinar formulário | `401` | não | assistente autor, após coordenação | primeiro | não |
-| Upload/download de anexo | `401` | não | designação ativa e autoria | gestão | não |
+| Listar/consultar formulário PAEE | `401` | não | `403` | gestão | não |
+| Editar seção do formulário PAEE | `401` | não | `403` | gestão | não |
+| Assinar formulário PAEE | `401` | não | `403` | sim | não |
+| Upload/download de anexo do formulário PAEE | `401` | não | `403` | gestão | não |
 | Criar relatório | `401` | não | designação ativa | não | não |
 | Listar relatórios | `401` | não | próprios, com designação ativa | pendentes de revisão | não |
 | Revisar relatório | `401` | não | não | assinar ou devolver com parecer | não |
@@ -75,7 +75,7 @@ Nunca retornar stack trace, SQL, caminho local, credencial, token, hash de senha
 | Enviar feedback | `401` | sim | não | não | não |
 | Consultar feedback | `401` | não | não | sim | não |
 
-O backend aplica essas regras mesmo que a interface esconda botões. A autorização também confere propriedade, aluno relacionado, designação vigente e estado do recurso, não somente o perfil. A coordenação não cria relatórios nem envia feedback; o assistente não consulta a fila de solicitações nem relatórios de outros assistentes.
+O backend aplica essas regras mesmo que a interface esconda botões. A autorização também confere propriedade, aluno relacionado, designação vigente e estado do recurso, não somente o perfil. A coordenação não cria relatórios nem envia feedback; o assistente não participa do fluxo de solicitação/formulário PAEE nem consulta a fila de solicitações ou relatórios de outros assistentes.
 
 ## Cenários de permissão transversais
 

@@ -31,20 +31,12 @@ const dadosComunsSchema = {
   senha: senhaSchema,
   telefone: z.string().trim().max(32).optional(),
 };
-const categoriaSchema = z.enum([
-  "CEGO",
-  "SURDO",
-  "AUTISMO",
-  "INTELECTUAL",
-]);
-
 export const criarUsuarioSchema = z.discriminatedUnion("perfil", [
   z
     .object({
       ...dadosComunsSchema,
       perfil: z.literal("ALUNO"),
       matricula: z.string().trim().min(1).max(80),
-      categoria_deficiencia: categoriaSchema,
       curso: z.string().trim().max(160).optional(),
       periodo: z.string().trim().max(80).optional(),
     })
@@ -66,7 +58,6 @@ export const atualizarUsuarioSchema = z
     curso: z.string().trim().max(160).optional(),
     periodo: z.string().trim().max(80).optional(),
     telefone: z.string().trim().max(32).optional(),
-    categoria_deficiencia: categoriaSchema.optional(),
     senha: senhaSchema.optional(),
   })
   .strict()

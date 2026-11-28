@@ -88,19 +88,19 @@ Este catálogo registra exemplos reproduzíveis e sintéticos para orientar os f
 
 ### Consulta e edição
 
-- Coordenação consulta todos os formulários; assistente consulta somente formulário de aluno com designação ativa e respeita autoria.
-- Aluno/professor recebem `403`; registro de outro escopo retorna `404`.
-- `PUT /api/v1/formularios/:id/secoes/:secao` exige assistente designado e seção/conteúdo válidos.
-- Seção inválida ou conteúdo `null`/string vazia: `400`; falta de designação/autoria: `403`.
+- Consulta, preenchimento, assinatura e anexos do formulário de solicitação PAEE são exclusivos da coordenação. O assistente não participa desse fluxo.
+- Perfis diferentes de coordenação recebem `403`.
+- `PUT /api/v1/formularios/:id/secoes/:secao` exige coordenação e seção/conteúdo válidos.
+- Seção inválida ou conteúdo `null`/string vazia: `400`; assistente ou perfil não autorizado: `403`.
 - Edição depois da primeira assinatura ou aprovação: `409`, conteúdo intacto.
 
 ### Assinatura e aprovação
 
-- Coordenação assina depois de pelo menos uma seção válida e assinatura da coordenação é a primeira: `201`; formulário e solicitação passam atomicamente a `AGUARDANDO_ASSINATURAS`.
-- Somente o assistente autor com designação ativa pode assinar depois da coordenação: `201`.
-- Assinatura duplicada, ordem incorreta, seção ausente ou estado inválido: `409`.
-- Aprovação exige as duas assinaturas válidas e atualiza formulário/solicitação atomicamente.
-- Repetir aprovação retorna `200` sem efeitos duplicados; endpoint genérico de status não contorna a transação.
+- Coordenação assina e finaliza a solicitação PAEE em uma única etapa: `201`; formulário e solicitação passam atomicamente a `APROVADO` e `DEFERIDA`.
+- O assistente não pode assinar o formulário PAEE: `403`.
+- Assinatura duplicada ou estado inválido: `409`.
+- Assinatura da coordenação atualiza formulário/solicitação atomicamente.
+- Repetir assinatura retorna `409` sem efeitos duplicados; endpoint genérico de status não contorna a transação.
 - Reabertura após qualquer assinatura não é permitida nesta versão.
 
 ### Upload/download de anexo

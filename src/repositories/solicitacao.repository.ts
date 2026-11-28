@@ -3,6 +3,7 @@ import { ApiError } from "../errors/ApiError.js";
 import type {
   PerfilPaee,
 } from "../models/Usuario.js";
+import type { CategoriaDeficiencia } from "../models/CategoriaDeficiencia.js";
 import {
   isStatusSolicitacao,
   TRANSICOES_SOLICITACAO,
@@ -14,7 +15,7 @@ import {
 
 export interface AlunoSolicitante {
   alunoId: string;
-  categoriaId: string;
+  categoriaId: string | null;
   matricula: string;
   usuarioId: string;
 }
@@ -22,8 +23,14 @@ export interface AlunoSolicitante {
 export interface CriarSolicitacaoRegistro {
   alunoId: string;
   criadoPor: string;
-  categoriaId: string;
+  categoriaId: string | null;
   motivo: string;
+}
+
+export interface SolicitacaoClassificacaoAtualizada {
+  id: string;
+  deficiencia: string;
+  categoriaDeficiencia: CategoriaDeficiencia;
 }
 
 export interface SolicitacaoCriada {
@@ -76,11 +83,17 @@ export interface SolicitacaoStore {
     nextStatus: StatusSolicitacao,
     coordinatorId: string,
   ): Promise<StatusSolicitacaoAtualizado>;
+  classify(
+    solicitacaoId: string,
+    deficiencia: string,
+    categoriaDeficiencia: CategoriaDeficiencia,
+    coordinatorId: string,
+  ): Promise<SolicitacaoClassificacaoAtualizada>;
 }
 
 interface AlunoSolicitanteRow extends QueryResultRow {
   aluno_id: string;
-  categoria_id: string;
+  categoria_id: string | null;
   matricula: string;
   usuario_id: string;
 }
@@ -100,7 +113,7 @@ interface SolicitacaoListaRow extends QueryResultRow {
   aluno_public_id: string;
   aluno_nome: string;
   matricula: string;
-  categoria_funcional: string;
+  categoria_funcional: string | null;
   motivo: string;
   status: string;
   criado_em: Date;
@@ -110,6 +123,7 @@ interface SolicitacaoListaRow extends QueryResultRow {
 interface SolicitacaoDetalheRow extends SolicitacaoListaRow {
   formulario_public_id: string;
   documentos_editaveis: boolean;
+  deficiencia: string | null;
 }
 
 interface SolicitacaoStatusRow extends QueryResultRow {
@@ -128,6 +142,15 @@ interface SolicitacaoComFormularioRow extends QueryResultRow {
   status: string;
   formulario_id_interno: string;
   formulario_status: string;
+  id_categoria_snapshot: string | null;
+  deficiencia: string | null;
+}
+
+interface SolicitacaoClassificacaoRow extends QueryResultRow {
+  id_interno: string;
+  public_id: string;
+  status: string;
+  aluno_id_interno: string;
 }
 
 interface AtorAuditoriaRow extends QueryResultRow {
@@ -135,18 +158,10 @@ interface AtorAuditoriaRow extends QueryResultRow {
   perfil: string;
 }
 
-interface AssinaturaInvalidadaRow extends QueryResultRow {
-  public_id: string;
-  usuario_public_id: string;
-  papel_snapshot: string;
-  assinado_em: Date;
-}
-
 const usuarioPublicIdPrefix = "usr_";
 const alunoPublicIdPrefix = "alu_";
 const solicitacaoPublicIdPrefix = "sol_";
 const formularioPublicIdPrefix = "frm_";
-const assinaturaPublicIdPrefix = "asi_";
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -209,12 +224,12 @@ export class SolicitacaoRepository implements SolicitacaoStore {
          ON u.id_usuario = a.id_usuario
        JOIN public.tipos_usuario AS tu
          ON tu.id_tipo_usuario = u.id_tipo_usuario
-       JOIN public.categorias_deficiencia AS c
+       LEFT JOIN public.categorias_deficiencia AS c
          ON c.id_categoria = a.id_categoria
        WHERE u.public_id = $1::uuid
          AND u.ativo = TRUE
          AND tu.codigo = 'ALUNO'
-         AND c.ativo = TRUE`,
+         AND (a.id_categoria IS NULL OR c.ativo = TRUE)`,
       [publicId],
     );
 
@@ -318,7 +333,7 @@ export class SolicitacaoRepository implements SolicitacaoStore {
          ON a.id_aluno = s.id_aluno
        JOIN public.usuarios AS u
          ON u.id_usuario = a.id_usuario
-       JOIN public.categorias_deficiencia AS c
+       LEFT JOIN public.categorias_deficiencia AS c
          ON c.id_categoria = s.id_categoria_snapshot
        WHERE u.public_id = $1::uuid
        ORDER BY s.criado_em DESC, s.id_solicitacao DESC`,
@@ -344,7 +359,7 @@ export class SolicitacaoRepository implements SolicitacaoStore {
          ON a.id_aluno = s.id_aluno
        JOIN public.usuarios AS u
          ON u.id_usuario = a.id_usuario
-       JOIN public.categorias_deficiencia AS c
+       LEFT JOIN public.categorias_deficiencia AS c
          ON c.id_categoria = s.id_categoria_snapshot
        ORDER BY s.criado_em DESC, s.id_solicitacao DESC`,
     );
@@ -376,6 +391,7 @@ export class SolicitacaoRepository implements SolicitacaoStore {
      a.public_id::text AS aluno_public_id,
      u.nome AS aluno_nome,
      a.matricula,
+     a.deficiencia,
      c.codigo AS categoria_funcional,
      s.motivo,
      s.status,
@@ -388,7 +404,7 @@ export class SolicitacaoRepository implements SolicitacaoStore {
      ON a.id_aluno = s.id_aluno
      JOIN public.usuarios AS u
      ON u.id_usuario = a.id_usuario
-     JOIN public.categorias_deficiencia AS c
+     LEFT JOIN public.categorias_deficiencia AS c
      ON c.id_categoria = s.id_categoria_snapshot
      JOIN public.formularios AS f
      ON f.id_solicitacao = s.id_solicitacao`;
@@ -432,6 +448,7 @@ export class SolicitacaoRepository implements SolicitacaoStore {
       row.formulario_public_id,
     ),
     documentosEditaveis: row.documentos_editaveis,
+    deficiencia: row.deficiencia,
     };
   }
 
@@ -469,7 +486,7 @@ export class SolicitacaoRepository implements SolicitacaoStore {
        ON a.id_aluno = s.id_aluno
      JOIN public.usuarios AS u
        ON u.id_usuario = a.id_usuario
-     JOIN public.categorias_deficiencia AS c
+     LEFT JOIN public.categorias_deficiencia AS c
        ON c.id_categoria = s.id_categoria_snapshot
      WHERE a.public_id = $1::uuid
      ORDER BY s.criado_em DESC, s.id_solicitacao DESC`,
@@ -528,6 +545,170 @@ export class SolicitacaoRepository implements SolicitacaoStore {
     return row ? parseStatus(row.status) : null;
   }
 
+  async classify(
+    solicitacaoId: string,
+    deficiencia: string,
+    categoriaDeficiencia: CategoriaDeficiencia,
+    coordinatorId: string,
+  ): Promise<SolicitacaoClassificacaoAtualizada> {
+    const solicitationUuid = parsePublicId(
+      solicitacaoId,
+      solicitacaoPublicIdPrefix,
+    );
+    const coordinatorUuid = parsePublicId(
+      coordinatorId,
+      usuarioPublicIdPrefix,
+    );
+    if (!solicitationUuid || !coordinatorUuid) {
+      throw new ApiError(
+        404,
+        "SOLICITACAO_NAO_ENCONTRADA",
+        "Solicitação não encontrada.",
+      );
+    }
+
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+
+      const requestResult =
+        await client.query<SolicitacaoClassificacaoRow>(
+          `SELECT
+             s.id_solicitacao::text AS id_interno,
+             s.public_id::text AS public_id,
+             s.status,
+             s.id_aluno::text AS aluno_id_interno
+           FROM public.solicitacoes AS s
+           JOIN public.alunos AS aluno
+             ON aluno.id_aluno = s.id_aluno
+           WHERE s.public_id = $1::uuid
+           FOR UPDATE OF s, aluno`,
+          [solicitationUuid],
+        );
+      const request = requestResult.rows[0];
+      if (!request) {
+        throw new ApiError(
+          404,
+          "SOLICITACAO_NAO_ENCONTRADA",
+          "Solicitação não encontrada.",
+        );
+      }
+
+      const status = parseStatus(request.status);
+      if (status !== "ABERTA" && status !== "EM_ANALISE") {
+        throw new ApiError(
+          409,
+          "CLASSIFICACAO_ENCERRADA",
+          "A deficiência só pode ser classificada enquanto a solicitação está aberta ou em análise.",
+        );
+      }
+
+      const actorResult = await client.query<AtorAuditoriaRow>(
+        `SELECT
+           u.id_usuario::text AS id,
+           tu.codigo AS perfil
+         FROM public.usuarios AS u
+         JOIN public.tipos_usuario AS tu
+           ON tu.id_tipo_usuario = u.id_tipo_usuario
+         WHERE u.public_id = $1::uuid
+           AND u.ativo = TRUE
+         FOR UPDATE OF u`,
+        [coordinatorUuid],
+      );
+      const actor = actorResult.rows[0];
+      if (!actor || actor.perfil !== "COORDENADOR") {
+        throw new ApiError(
+          403,
+          "PERMISSAO_NEGADA",
+          "Acesso não permitido.",
+        );
+      }
+
+      const categoryResult = await client.query<
+        QueryResultRow & { id: string }
+      >(
+        `SELECT id_categoria::text AS id
+         FROM public.categorias_deficiencia
+         WHERE codigo = $1
+           AND ativo = TRUE
+         FOR SHARE`,
+        [categoriaDeficiencia],
+      );
+      const category = categoryResult.rows[0];
+      if (!category) {
+        throw new ApiError(
+          400,
+          "CATEGORIA_NAO_DISPONIVEL",
+          "A categoria interna selecionada não está disponível.",
+        );
+      }
+
+      await client.query(
+        `UPDATE public.alunos
+         SET deficiencia = $1,
+             id_categoria = $2
+         WHERE id_aluno = $3`,
+        [deficiencia, category.id, request.aluno_id_interno],
+      );
+
+      const updated = await client.query<QueryResultRow>(
+        `UPDATE public.solicitacoes
+         SET id_categoria_snapshot = $1,
+             atualizado_em = NOW()
+         WHERE id_solicitacao = $2
+           AND status = $3
+         RETURNING id_solicitacao`,
+        [category.id, request.id_interno, status],
+      );
+      if (updated.rows.length !== 1) {
+        throw new ApiError(
+          409,
+          "SOLICITACAO_ALTERADA",
+          "A solicitação foi alterada por outra operação. Atualize os dados e tente novamente.",
+        );
+      }
+
+      await client.query(
+        `INSERT INTO public.auditoria (
+           ator_id_usuario,
+           ator_papel_snapshot,
+           acao,
+           entidade,
+           alvo_id,
+           detalhes
+         )
+         VALUES ($1, $2, 'CLASSIFICAR_ALUNO', 'solicitacao', $3, $4::jsonb)`,
+        [
+          actor.id,
+          actor.perfil,
+          formatPublicId(solicitacaoPublicIdPrefix, request.public_id),
+          JSON.stringify({
+            campos: ["deficiencia", "categoria_deficiencia"],
+          }),
+        ],
+      );
+
+      await client.query("COMMIT");
+      return {
+        id: formatPublicId(solicitacaoPublicIdPrefix, request.public_id),
+        deficiencia,
+        categoriaDeficiencia,
+      };
+    } catch (error) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (rollbackError) {
+        console.error(
+          "Falha ao reverter a classificação do aluno.",
+          rollbackError,
+        );
+      }
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async changeStatus(
     solicitacaoId: string,
     expectedStatus: StatusSolicitacao,
@@ -560,9 +741,13 @@ export class SolicitacaoRepository implements SolicitacaoStore {
            s.id_solicitacao::text AS id_interno,
            s.public_id::text AS public_id,
            s.status,
+           s.id_categoria_snapshot::text AS id_categoria_snapshot,
+           aluno.deficiencia,
            f.id_formulario::text AS formulario_id_interno,
            f.status AS formulario_status
          FROM public.solicitacoes AS s
+         JOIN public.alunos AS aluno
+           ON aluno.id_aluno = s.id_aluno
          JOIN public.formularios AS f
            ON f.id_solicitacao = s.id_solicitacao
          WHERE s.public_id = $1::uuid
@@ -593,6 +778,19 @@ export class SolicitacaoRepository implements SolicitacaoStore {
         "A solicitação não pode assumir esse estado a partir da situação atual.",
       );
     }
+    if (
+      nextStatus === "EM_PREENCHIMENTO" &&
+      (
+        current.id_categoria_snapshot === null ||
+        !current.deficiencia?.trim()
+      )
+    ) {
+      throw new ApiError(
+        409,
+        "CLASSIFICACAO_PENDENTE",
+        "Defina a deficiência e a categoria interna do aluno antes de iniciar o preenchimento.",
+      );
+    }
 
     const actorResult = await client.query<AtorAuditoriaRow>(
       `SELECT
@@ -615,37 +813,15 @@ export class SolicitacaoRepository implements SolicitacaoStore {
       );
     }
 
-    let invalidatedSignatures: AssinaturaInvalidadaRow[] = [];
-    if (
-      currentStatus === "AGUARDANDO_ASSINATURAS" &&
-      nextStatus === "EM_PREENCHIMENTO"
-    ) {
-      if (current.formulario_status !== "AGUARDANDO_ASSINATURAS") {
+    const iniciarPreenchimento =
+      currentStatus === "EM_ANALISE" &&
+      nextStatus === "EM_PREENCHIMENTO";
+    if (iniciarPreenchimento) {
+      if (current.formulario_status !== "RASCUNHO") {
         throw new ApiError(
           409,
           "ESTADO_FORMULARIO_INCOMPATIVEL",
-          "O formulário não está aguardando assinaturas.",
-        );
-      }
-
-      const deleted = await client.query<AssinaturaInvalidadaRow>(
-        `DELETE FROM public.assinaturas_formulario AS assinatura
-         USING public.usuarios AS usuario
-         WHERE assinatura.id_formulario = $1
-           AND usuario.id_usuario = assinatura.id_usuario
-         RETURNING
-           assinatura.public_id::text AS public_id,
-           usuario.public_id::text AS usuario_public_id,
-           assinatura.papel_snapshot,
-           assinatura.assinado_em`,
-        [current.formulario_id_interno],
-      );
-      invalidatedSignatures = deleted.rows;
-      if (invalidatedSignatures.length === 0) {
-        throw new ApiError(
-          409,
-          "ASSINATURAS_NAO_ENCONTRADAS",
-          "Não há assinaturas para invalidar neste formulário.",
+          "O formulário não está pronto para iniciar o preenchimento.",
         );
       }
 
@@ -653,7 +829,7 @@ export class SolicitacaoRepository implements SolicitacaoStore {
         `UPDATE public.formularios
          SET status = 'EM_PREENCHIMENTO', atualizado_em = NOW()
          WHERE id_formulario = $1
-           AND status = 'AGUARDANDO_ASSINATURAS'
+           AND status = 'RASCUNHO'
          RETURNING id_formulario`,
         [current.formulario_id_interno],
       );
@@ -661,7 +837,56 @@ export class SolicitacaoRepository implements SolicitacaoStore {
         throw new ApiError(
           409,
           "FORMULARIO_ALTERADO",
-          "O formulário foi alterado por outra operação.",
+          "O formulário foi alterado antes do início do preenchimento.",
+        );
+      }
+    }
+
+    const deferimentoLegado =
+      currentStatus === "AGUARDANDO_ASSINATURAS" &&
+      nextStatus === "DEFERIDA";
+    if (deferimentoLegado) {
+      if (current.formulario_status !== "AGUARDANDO_ASSINATURAS") {
+        throw new ApiError(
+          409,
+          "ESTADO_FORMULARIO_INCOMPATIVEL",
+          "O formulário legado não está aguardando a finalização da coordenação.",
+        );
+      }
+
+      const coordinatorSignature = await client.query(
+        `SELECT 1
+         FROM public.assinaturas_formulario
+         WHERE id_formulario = $1
+           AND id_usuario = $2
+           AND papel_snapshot = 'COORDENADOR'
+         LIMIT 1`,
+        [current.formulario_id_interno, actor.id],
+      );
+      if (coordinatorSignature.rows.length === 0) {
+        throw new ApiError(
+          409,
+          "ASSINATURA_COORDENACAO_PENDENTE",
+          "A coordenação precisa assinar o formulário antes de deferir a solicitação.",
+        );
+      }
+
+      const updatedForm = await client.query(
+        `UPDATE public.formularios
+         SET status = 'APROVADO',
+             aprovado_por = $2,
+             aprovado_em = NOW(),
+             atualizado_em = NOW()
+         WHERE id_formulario = $1
+           AND status = 'AGUARDANDO_ASSINATURAS'
+         RETURNING id_formulario`,
+        [current.formulario_id_interno, actor.id],
+      );
+      if (updatedForm.rows.length !== 1) {
+        throw new ApiError(
+          409,
+          "FORMULARIO_ALTERADO",
+          "O formulário foi alterado antes do deferimento.",
         );
       }
     }
@@ -690,9 +915,6 @@ export class SolicitacaoRepository implements SolicitacaoStore {
       );
     }
 
-    const isReturnForCorrection =
-      currentStatus === "AGUARDANDO_ASSINATURAS" &&
-      nextStatus === "EM_PREENCHIMENTO";
     await client.query(
       `INSERT INTO public.auditoria (
          ator_id_usuario,
@@ -706,25 +928,14 @@ export class SolicitacaoRepository implements SolicitacaoStore {
       [
         actor.id,
         actor.perfil,
-        isReturnForCorrection
-          ? "DEVOLVER_SOLICITACAO_PARA_CORRECAO"
+        deferimentoLegado
+          ? "DEFERIR_SOLICITACAO_PAEE"
           : "ALTERAR_STATUS_SOLICITACAO",
         formatPublicId(solicitacaoPublicIdPrefix, updated.public_id),
         JSON.stringify({
           status_anterior: currentStatus,
           status_novo: nextStatus,
-          assinaturas_invalidadas: invalidatedSignatures.map((signature) => ({
-            id: formatPublicId(
-              assinaturaPublicIdPrefix,
-              signature.public_id,
-            ),
-            usuario_id: formatPublicId(
-              usuarioPublicIdPrefix,
-              signature.usuario_public_id,
-            ),
-            papel: signature.papel_snapshot,
-            assinado_em: signature.assinado_em.toISOString(),
-          })),
+          assinaturas_invalidadas: [],
         }),
       ],
     );

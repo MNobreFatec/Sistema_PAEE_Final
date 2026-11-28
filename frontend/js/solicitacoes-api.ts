@@ -7,6 +7,7 @@ export type StatusSolicitacao =
   | "AGUARDANDO_ASSINATURAS"
   | "APROVADA"
   | "CONCLUIDA"
+  | "DEFERIDA"
   | "INDEFERIDA";
 
 const statusSolicitacaoValues: readonly StatusSolicitacao[] = [
@@ -16,6 +17,7 @@ const statusSolicitacaoValues: readonly StatusSolicitacao[] = [
   "AGUARDANDO_ASSINATURAS",
   "APROVADA",
   "CONCLUIDA",
+  "DEFERIDA",
   "INDEFERIDA",
 ];
 
@@ -31,7 +33,7 @@ export interface SolicitacaoDto {
   aluno_id: string;
   aluno_nome: string;
   matricula: string;
-  categoria_funcional: string;
+  categoria_funcional: string | null;
   motivo: string;
   status: StatusSolicitacao;
   criado_em: string;
@@ -41,6 +43,7 @@ export interface SolicitacaoDto {
 export interface SolicitacaoDetalheDto extends SolicitacaoDto {
   formulario_id: string;
   documentos_editaveis: boolean;
+  deficiencia: string | null;
 }
 
 export interface SolicitacaoCriadaDto {
@@ -55,6 +58,11 @@ export interface SolicitacaoStatusAtualizadoDto {
   id: string;
   status: StatusSolicitacao;
   atualizado_em: string;
+}
+
+export interface ClassificarSolicitacaoInput {
+  deficiencia: string;
+  categoria_deficiencia: string;
 }
 
 export interface AnexoSolicitacaoDto {
@@ -193,6 +201,19 @@ export function atualizarStatusSolicitacao(
     {
       method: "PATCH",
       body: JSON.stringify({ status }),
+    },
+  );
+}
+
+export function classificarSolicitacao(
+  id: string,
+  input: ClassificarSolicitacaoInput,
+): Promise<{ id: string; deficiencia: string; categoria_deficiencia: string }> {
+  return apiRequest(
+    `/solicitacoes/${encodeURIComponent(id)}/classificacao`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(input),
     },
   );
 }

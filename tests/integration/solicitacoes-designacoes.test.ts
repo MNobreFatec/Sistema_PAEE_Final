@@ -521,7 +521,7 @@ test(
           body: JSON.stringify({ status: "EM_ANALISE" }),
         },
       );
-      assert.equal(reopenCollection.status, 200);
+      assert.equal(reopenCollection.status, 409);
       const uploadAfterReopen = await uploadSolicitationDocuments(
         studentOneToken,
       );
@@ -552,7 +552,10 @@ test(
         [solicitation.id.slice("sol_".length)],
       );
       assert.equal(persistedSolicitation.rows.length, 1);
-      assert.equal(persistedSolicitation.rows[0]?.status, "EM_ANALISE");
+      assert.equal(
+        persistedSolicitation.rows[0]?.status,
+        "EM_PREENCHIMENTO",
+      );
       const collectionLock = await pool.query<{ locked: boolean }>(
         `SELECT documentacao_encerrada_em IS NOT NULL AS locked
          FROM public.solicitacoes
@@ -562,7 +565,7 @@ test(
       assert.equal(collectionLock.rows[0]?.locked, true);
       assert.equal(
         persistedSolicitation.rows[0]?.formulario_status,
-        "RASCUNHO",
+        "EM_PREENCHIMENTO",
       );
       assert.equal(
         persistedSolicitation.rows[0]?.criado_por,

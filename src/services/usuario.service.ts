@@ -101,7 +101,6 @@ export class UsuarioService {
           ...common,
           perfil: "ALUNO",
           matricula: input.matricula,
-          categoria_deficiencia: input.categoria_deficiencia,
           ...(input.curso === undefined ? {} : { curso: input.curso }),
           ...(input.periodo === undefined ? {} : { periodo: input.periodo }),
         },
@@ -140,9 +139,6 @@ export class UsuarioService {
     if (input.curso !== undefined) fields.curso = input.curso;
     if (input.periodo !== undefined) fields.periodo = input.periodo;
     if (input.telefone !== undefined) fields.telefone = input.telefone;
-    if (input.categoria_deficiencia !== undefined) {
-      fields.categoria_deficiencia = input.categoria_deficiencia;
-    }
     if (input.senha !== undefined) {
       fields.senhaHash = await bcrypt.hash(input.senha, bcryptSaltRounds);
     }

@@ -16,7 +16,9 @@ Não usar credenciais reais ou dados institucionais neste ambiente.
    `003_cursor_pagination_indexes.sql`, `004_solicitacao_anexos.sql`,
    `005_designacoes_encerramento.sql`, `006_relatorios_rascunho_envio.sql` e
    `007_relatorios_revisao_assinatura.sql` e
-   `008_relatorio_assinatura_arquivo.sql`,
+   `008_relatorio_assinatura_arquivo.sql` e
+   `009_classificacao_deficiencia_alunos.sql` e
+   `010_solicitacao_deferida.sql`,
    nessa ordem, pelo SQL Editor ou pelo
    mecanismo de migrations escolhido pela equipe.
 5. Conferir tabelas, foreign keys, índices, constraints, seeds, RLS e revogação
@@ -42,8 +44,8 @@ desenvolvimento, crie-o pelo painel de Storage com estas opções:
 
 Os documentos de uma solicitação são opcionais durante a coleta. São aceitos
 até 10 PDFs por requisição, com limite de 10 MiB por arquivo. A coleta termina
-quando a solicitação entra em `EM_PREENCHIMENTO`; esse bloqueio permanece mesmo
-se o status voltar para `EM_ANALISE`.
+quando a solicitação entra em `EM_PREENCHIMENTO`; o fluxo não permite retornar
+a uma etapa anterior nem reabrir a coleta.
 
 Configure `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` no ambiente do backend,
 sempre juntas. A chave de serviço concede privilégios elevados e nunca pode
@@ -60,16 +62,23 @@ público como procedimento de recuperação.
 
 - Não editar uma migration já aplicada em ambiente compartilhado.
 - Ambientes que já aplicaram as migrations `001` a `007` devem aplicar somente
-  `008_relatorio_assinatura_arquivo.sql`; não reaplicar migrations anteriores.
-- Ambientes que aplicaram as migrations `001` a `006` devem aplicar
-  `007_relatorios_revisao_assinatura.sql` e
-  `008_relatorio_assinatura_arquivo.sql`, nessa ordem.
-- Ambientes que já aplicaram as migrations `001` a `006` devem aplicar somente
-  `007_relatorios_revisao_assinatura.sql`; não reaplicar migrations anteriores.
+  `008_relatorio_assinatura_arquivo.sql` e depois
+  `009_classificacao_deficiencia_alunos.sql` e
+  `010_solicitacao_deferida.sql`; não reaplicar migrations anteriores.
+- Ambientes que já aplicaram as migrations `001` a `008` devem aplicar somente
+  `009_classificacao_deficiencia_alunos.sql` e
+  `010_solicitacao_deferida.sql`; não reaplicar migrations anteriores.
+- Ambientes que já aplicaram as migrations `001` a `009` devem aplicar somente
+  `010_solicitacao_deferida.sql`; não reaplicar migrations anteriores.
+- Ambientes que já aplicaram as migrations `001` a `006` devem aplicar
+  `007_relatorios_revisao_assinatura.sql`, `008_relatorio_assinatura_arquivo.sql`,
+  `009_classificacao_deficiencia_alunos.sql` e
+  `010_solicitacao_deferida.sql`, nessa ordem.
 - Ambientes que já aplicaram as migrations `001` a `005` devem aplicar
-  `006_relatorios_rascunho_envio.sql` e depois
-  `007_relatorios_revisao_assinatura.sql` e
-  `008_relatorio_assinatura_arquivo.sql`.
+  `006_relatorios_rascunho_envio.sql`, `007_relatorios_revisao_assinatura.sql`,
+  `008_relatorio_assinatura_arquivo.sql` e
+  `009_classificacao_deficiencia_alunos.sql` e
+  `010_solicitacao_deferida.sql`, nessa ordem.
 - Ambientes que aplicaram apenas parte das migrations devem continuar da
   próxima versão pendente, em ordem numérica, sem reaplicar arquivos já
   aplicados.
@@ -141,8 +150,10 @@ Antes da primeira aplicação real no ambiente isolado:
 1. Confirme o nome do projeto Supabase.
 2. Confirme que o banco está vazio e separado de dados reais.
 3. Aplique migrations pendentes em ordem, até
-   `008_relatorio_assinatura_arquivo.sql`. Se `001` a `007` já foram
-   aplicadas, aplique somente `008_relatorio_assinatura_arquivo.sql`.
+   `010_solicitacao_deferida.sql`. Se `001` a `008` já foram aplicadas,
+   aplique `009_classificacao_deficiencia_alunos.sql` e
+   `010_solicitacao_deferida.sql`. Se `001` a `009` já foram aplicadas,
+   aplique somente `010_solicitacao_deferida.sql`.
 4. Confira tabelas, colunas, tipos, FKs, índices, constraints, seeds, RLS e
    revogações das roles `anon` e `authenticated`.
 5. Execute o teste integrado com a variável opt-in.

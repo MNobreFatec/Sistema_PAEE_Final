@@ -19,7 +19,7 @@ export const TRANSICOES_FORMULARIO: Record<
   readonly StatusFormulario[]
 > = {
   RASCUNHO: ["EM_PREENCHIMENTO"],
-  EM_PREENCHIMENTO: ["AGUARDANDO_ASSINATURAS"],
+  EM_PREENCHIMENTO: ["APROVADO"],
   AGUARDANDO_ASSINATURAS: ["EM_PREENCHIMENTO", "APROVADO"],
   APROVADO: [],
 };
@@ -74,7 +74,6 @@ export interface ConteudoAvaliacaoAspecto {
 export interface Formulario {
   id: string;
   solicitacaoId: string;
-  assistenteAutorId: string | null;
   status: StatusFormulario;
   criadoEm: string;
   atualizadoEm: string;

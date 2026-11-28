@@ -17,35 +17,35 @@ export function createFormularioRouter(
     "/formularios",
     authenticate(auth),
     requirePasswordChangeComplete(),
-    authorize("COORDENADOR", "ASSISTENTE"),
+    authorize("COORDENADOR"),
     controller.listar,
   );
   router.get(
     "/formularios/:id",
     authenticate(auth),
     requirePasswordChangeComplete(),
-    authorize("COORDENADOR", "ASSISTENTE"),
+    authorize("COORDENADOR"),
     controller.obter,
   );
   router.get(
     "/formularios/:id/secoes",
     authenticate(auth),
     requirePasswordChangeComplete(),
-    authorize("COORDENADOR", "ASSISTENTE"),
+    authorize("COORDENADOR"),
     controller.listarSecoes,
   );
   router.post(
     "/formularios/:id/assinaturas",
     authenticate(auth),
     requirePasswordChangeComplete(),
-    authorize("COORDENADOR", "ASSISTENTE"),
+    authorize("COORDENADOR"),
     controller.assinar,
   );
   router.put(
     "/formularios/:id/secoes/:secao",
     authenticate(auth),
     requirePasswordChangeComplete(),
-    authorize("ASSISTENTE"),
+    authorize("COORDENADOR"),
     controller.salvarSecao,
   );
 

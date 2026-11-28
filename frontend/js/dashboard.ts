@@ -13,6 +13,7 @@ const statusNames: Record<string, string> = {
   AGUARDANDO_ASSINATURAS: 'Aguardando assinaturas',
   APROVADA: 'Aprovada',
   CONCLUIDA: 'Concluída',
+  DEFERIDA: 'Deferida',
   INDEFERIDA: 'Indeferida',
 };
 
@@ -41,7 +42,7 @@ function setMetrics(rows: readonly SolicitacaoDto[]): void {
     'AGUARDANDO_ASSINATURAS',
     'APROVADA',
   ].reduce((total, status) => total + count(status), 0);
-  const completed = count('CONCLUIDA');
+  const completed = count('CONCLUIDA') + count('DEFERIDA');
 
   [rows.length, open, inProgress, completed].forEach((value, index) => {
     const metric = dashboardMetrics[index];
@@ -54,7 +55,7 @@ function renderStatusSummary(rows: readonly SolicitacaoDto[]): void {
 
   const count = (status: string) => rows.filter(row => row.status === status).length;
   const groups: Array<[string, number]> = [
-    ['Concluídos', count('CONCLUIDA')],
+    ['Concluídos', count('CONCLUIDA') + count('DEFERIDA')],
     ['Em andamento', ['EM_ANALISE', 'EM_PREENCHIMENTO', 'AGUARDANDO_ASSINATURAS', 'APROVADA']
       .reduce((total, status) => total + count(status), 0)],
     ['Abertos', count('ABERTA')],

@@ -4,19 +4,18 @@ Define as operações para abertura e consulta de solicitações PAEE, atualiza�
 
 ## Estados da solicitação
 
-Os estados públicos são `ABERTA`, `EM_ANALISE`, `EM_PREENCHIMENTO`, `AGUARDANDO_ASSINATURAS`, `APROVADA`, `CONCLUIDA` e `INDEFERIDA`.
+Os estados atuais são `ABERTA`, `EM_ANALISE`, `EM_PREENCHIMENTO`, `DEFERIDA` e `INDEFERIDA`. `AGUARDANDO_ASSINATURAS`, `APROVADA` e `CONCLUIDA` permanecem aceitos somente para compatibilidade com registros legados.
 
 | Estado atual | Próximo estado permitido | Quem inicia |
 |---|---|---|
 | `ABERTA` | `EM_ANALISE`, `INDEFERIDA` | Coordenação |
 | `EM_ANALISE` | `EM_PREENCHIMENTO`, `INDEFERIDA` | Coordenação |
-| `EM_PREENCHIMENTO` | `EM_ANALISE` | Coordenação, para devolver antes das assinaturas |
-| `EM_PREENCHIMENTO` | `AGUARDANDO_ASSINATURAS` | Primeira assinatura, no fluxo transacional do formulário |
-| `AGUARDANDO_ASSINATURAS` | `EM_PREENCHIMENTO`, `APROVADA` | Coordenação devolve para correção; aprovação após as duas assinaturas |
+| `EM_PREENCHIMENTO` | `DEFERIDA` | Assinatura final da coordenação no formulário |
+| `AGUARDANDO_ASSINATURAS` (legado) | `DEFERIDA` | Coordenação, se já houver sua assinatura registrada |
 | `APROVADA` | `CONCLUIDA` | Coordenação |
-| `INDEFERIDA`, `CONCLUIDA` | nenhuma | estados terminais |
+| `DEFERIDA`, `INDEFERIDA`, `CONCLUIDA` | nenhuma | estados terminais |
 
-`PATCH /solicitacoes/:id/status` permite à coordenação devolver uma solicitação de `AGUARDANDO_ASSINATURAS` para `EM_PREENCHIMENTO`. Essa devolução atualiza solicitação e formulário na mesma transação, invalida e audita todas as assinaturas anteriores e exige que o fluxo de assinaturas seja refeito após a correção. A transição para `AGUARDANDO_ASSINATURAS` pertence à assinatura da coordenação; a assinatura final do assistente autor move formulário e solicitação para `APROVADO` e `APROVADA`, respectivamente.
+O fluxo atual não passa por `AGUARDANDO_ASSINATURAS`: após revisar documentos, classificação e formulário, a coordenação assina uma vez; o formulário passa a `APROVADO` e a solicitação a `DEFERIDA` atomicamente. Não há assinatura do assistente na solicitação PAEE. Registros legados que já estejam em `AGUARDANDO_ASSINATURAS` podem ser deferidos pela coordenação somente se a assinatura dela já estiver registrada. As transições de retorno que faziam a solicitação oscilar entre análise, preenchimento e assinaturas foram removidas.
 
 ## `POST /api/v1/solicitacoes`
 
@@ -125,7 +124,7 @@ Os documentos são opcionais. Durante a coleta, o aluno pode anexar PDFs à pró
 }
 ```
 
-O corpo contém somente o destino permitido. A API valida a transição considerando o estado atual e concorrência. A rota não pode definir `AGUARDANDO_ASSINATURAS` ou `APROVADA`; estas pertencem aos endpoints transacionais do formulário.
+O corpo contém somente o destino permitido. A API valida a transição considerando o estado atual e concorrência. A rota não pode definir `AGUARDANDO_ASSINATURAS`, `APROVADA` ou `DEFERIDA` a partir do fluxo atual; o deferimento ocorre na assinatura transacional da coordenação. Para registros legados em `AGUARDANDO_ASSINATURAS`, `DEFERIDA` só é permitido quando a assinatura da coordenação já existe.
 
 **Resposta `200`:**
 
@@ -186,14 +185,14 @@ O criador é derivado da sessão e não aparece como campo gravável ou identifi
 **Acesso:** coordenação.
 **Objetivo:** encerrar imediatamente uma designação atualmente vigente sem excluir seu registro histórico.
 
-**Resposta `200`:** dados públicos da designação atualizados, incluindo `encerrada_em` e `ativa: false`. O período originalmente registrado é preservado para consulta histórica; designações encerradas deixam de autorizar novos formulários, relatórios ou assinaturas do assistente.
+**Resposta `200`:** dados públicos da designação atualizados, incluindo `encerrada_em` e `ativa: false`. O período originalmente registrado é preservado para consulta histórica; designações encerradas deixam de autorizar novas operações do assistente nos relatórios.
 
 **Erros:** `401`; `403`; `404 DESIGNACAO_NAO_ENCONTRADA` para ID inválido; `409 DESIGNACAO_INATIVA` se a designação não estiver vigente ou já tiver sido encerrada.
 
 ## `GET /api/v1/alunos-designados`
 
 **Acesso:** assistente.
-**Objetivo:** fornecer os alunos ativos atualmente designados ao assistente autenticado, para criação de formulários e relatórios.
+**Objetivo:** fornecer os alunos ativos atualmente designados ao assistente autenticado para criação de relatórios de acompanhamento.
 
 **Resposta `200`:** lista de alunos autorizados com ID público, matrícula para identificação operacional, nome e categoria funcional. Inclui somente alunos e assistentes ativos em designações vigentes no dia atual, filtrados pelo ID do assistente autenticado; parâmetros de cliente não ampliam o escopo. A matrícula não concede acesso por si só.
 
@@ -207,9 +206,9 @@ O criador é derivado da sessão e não aparece como campo gravável ou identifi
 - Aluno lista/consulta somente seus próprios registros; coordenação consulta o conjunto administrativo.
 - Assistente e professor não consultam solicitações.
 - Transição inválida ou feita pelo perfil errado não altera dados.
-- A rota não define `AGUARDANDO_ASSINATURAS` nem `APROVADA`; a devolução de `AGUARDANDO_ASSINATURAS` para `EM_PREENCHIMENTO` invalida assinaturas e atualiza os recursos atomicamente.
+- A rota não cria estados de assinatura; o deferimento pela coordenação atualiza solicitação e formulário atomicamente e não depende de assinatura do assistente.
 - Designação exige aluno/assistente ativos e recusa período invertido/sobreposto, incluindo sobreposição concorrente.
-- Coordenação pode encerrar uma designação vigente; a consulta histórica continua exibindo o vínculo e o assistente perde acesso às novas operações relacionadas ao aluno.
+- Coordenação pode encerrar uma designação vigente; a consulta histórica continua exibindo o vínculo e o assistente perde acesso aos relatórios relacionados ao aluno.
 - Assistente só recebe os alunos em designações ativas próprias.
 
 ## Compatibilidade com o frontend
