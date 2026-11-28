@@ -728,6 +728,23 @@ body.portal .date {
   }
 }
 
+.solicitation-classification-form {
+  display: grid;
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.solicitation-document-preview {
+  margin-top: 16px;
+}
+
+.solicitation-document-viewer {
+  width: 100%;
+  min-height: 70vh;
+  border: 1px solid #d5dce7;
+  border-radius: 8px;
+}
+
 @media print {
   .sidebar, .top button, .actions, #relatorioForm, #relatoriosResultado, #exportarRelatorios { display: none !important; }
 }
