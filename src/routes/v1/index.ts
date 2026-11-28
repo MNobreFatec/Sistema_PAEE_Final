@@ -37,7 +37,12 @@ export function createApiV1Router(
   >,
   solicitacoes: Pick<
     SolicitacaoService,
-    "criar" | "listar" | "obter" | "listarHistorico" | "alterarStatus"
+    | "criar"
+    | "listar"
+    | "obter"
+    | "listarHistorico"
+    | "alterarStatus"
+    | "classificar"
   >,
   anexosSolicitacao: SolicitacaoAnexoServicePort,
   designacoes: DesignacaoServicePort,

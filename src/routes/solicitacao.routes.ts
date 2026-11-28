@@ -13,7 +13,12 @@ import type {
 
 type SolicitacaoRouteService = Pick<
   SolicitacaoService,
-  "criar" | "listar" | "obter" | "listarHistorico" | "alterarStatus"
+  | "criar"
+  | "listar"
+  | "obter"
+  | "listarHistorico"
+  | "alterarStatus"
+  | "classificar"
 >;
 
 export function createSolicitacaoRouter(
@@ -63,6 +68,13 @@ export function createSolicitacaoRouter(
     requirePasswordChangeComplete(),
     authorize("COORDENADOR"),
     controller.alterarStatus,
+  );
+  router.patch(
+    "/solicitacoes/:id/classificacao",
+    authenticate(auth),
+    requirePasswordChangeComplete(),
+    authorize("COORDENADOR"),
+    controller.classificar,
   );
   router.get(
     "/solicitacoes/:id/anexos",

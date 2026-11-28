@@ -98,6 +98,7 @@ function createService(options: {
         criadoEm: "2026-11-24T12:00:00.000Z",
         atualizadoEm: "2026-11-24T12:00:00.000Z",
         formularioId: "frm_44444444-4444-4444-8444-444444444444",
+        deficiencia: null,
         documentosEditaveis:
           options.documentosEditaveis ??
           options.status !== "EM_PREENCHIMENTO",

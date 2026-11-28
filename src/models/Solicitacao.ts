@@ -5,6 +5,7 @@ export const STATUS_SOLICITACAO = [
   "AGUARDANDO_ASSINATURAS",
   "APROVADA",
   "CONCLUIDA",
+  "DEFERIDA",
   "INDEFERIDA",
 ] as const;
 
@@ -20,10 +21,11 @@ export const TRANSICOES_SOLICITACAO: Record<
 > = {
   ABERTA: ["EM_ANALISE", "INDEFERIDA"],
   EM_ANALISE: ["EM_PREENCHIMENTO", "INDEFERIDA"],
-  EM_PREENCHIMENTO: ["AGUARDANDO_ASSINATURAS", "EM_ANALISE"],
-  AGUARDANDO_ASSINATURAS: ["APROVADA", "EM_PREENCHIMENTO"],
+  EM_PREENCHIMENTO: [],
+  AGUARDANDO_ASSINATURAS: ["DEFERIDA"],
   APROVADA: ["CONCLUIDA"],
   CONCLUIDA: [],
+  DEFERIDA: [],
   INDEFERIDA: [],
 };
 
@@ -31,7 +33,7 @@ export interface Solicitacao {
   id: string;
   alunoId: string;
   criadoPor: string;
-  categoriaId: string;
+  categoriaId: string | null;
   motivo: string;
   status: StatusSolicitacao;
   criadoEm: string;
@@ -43,7 +45,7 @@ export interface SolicitacaoListaItem {
   alunoId: string;
   alunoNome: string;
   matricula: string;
-  categoriaFuncional: string;
+  categoriaFuncional: string | null;
   motivo: string;
   status: StatusSolicitacao;
   criadoEm: string;
@@ -53,6 +55,7 @@ export interface SolicitacaoListaItem {
 export interface SolicitacaoDetalhe extends SolicitacaoListaItem {
   formularioId: string;
   documentosEditaveis: boolean;
+  deficiencia: string | null;
 }
 
 export interface StatusSolicitacaoAtualizado {
